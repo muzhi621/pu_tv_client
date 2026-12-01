@@ -197,7 +197,8 @@ class VodSiteEngine {
       header: _parseHeader(json['header']),
       parse: fields.parse,
       playUrl: fields.playUrl,
-      raw: call.value ?? '',
+      // 入参一并带出：网盘类若把「名称|地址」拆错，光看返回定位不了。
+      raw: '[flag=$flag|id=$id] ${call.value ?? ''}',
     );
   }
 
