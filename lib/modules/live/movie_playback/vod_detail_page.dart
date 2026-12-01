@@ -105,7 +105,13 @@ class _VodDetailPageState extends State<VodDetailPage> {
       );
       if (!mounted) return;
       if (resolved.url.isEmpty) {
-        ToastUtil.show(i18n('vod_play_url_empty'));
+        // 把 spider 的原始返回带出来：电视上没有 adb，用户拍一张屏
+        // 就能看出是 jar 返回空、字段错位还是指令未实现。
+        final raw = resolved.raw.trim();
+        final preview = raw.length > 240 ? '${raw.substring(0, 240)}…' : raw;
+        ToastUtil.show(preview.isEmpty
+            ? i18n('vod_play_url_empty')
+            : '${i18n('vod_play_url_empty')}：$preview');
         return;
       }
 

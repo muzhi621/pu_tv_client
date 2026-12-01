@@ -31,6 +31,7 @@ class VodPlayResolved {
     this.header = const <String, String>{},
     this.parse = 0,
     this.playUrl = '',
+    this.raw = '',
   });
 
   final String url;
@@ -41,6 +42,11 @@ class VodPlayResolved {
 
   /// 少数 spider 用这个字段返回解析器专用的跳转地址。
   final String playUrl;
+
+  /// spider 返回的原始 JSON，仅在地址为空时用于诊断。
+  /// 网盘类站点失败形态多，不给原文就只能靠猜——电视上没有 adb，
+  /// 让用户拍一张屏比看日志现实得多。
+  final String raw;
 
   bool get isDirect => parse == 0 && url.isNotEmpty;
 }
@@ -191,6 +197,7 @@ class VodSiteEngine {
       header: _parseHeader(json['header']),
       parse: fields.parse,
       playUrl: fields.playUrl,
+      raw: call.value ?? '',
     );
   }
 

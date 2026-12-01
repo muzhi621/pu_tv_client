@@ -73,6 +73,25 @@ void main() {
       expect(fields.url, 'https://page.example.com/watch?id=1');
     });
 
+    test('parse=1 且 url 为空时退回 playUrl（网盘类批量为空）', () {
+      final fields = parseVodPlayFields(<String, dynamic>{
+        'url': '',
+        'playUrl': 'https://pan.example.com/f/abc.mp4',
+        'parse': 1,
+      });
+      expect(fields.parse, 1);
+      expect(fields.url, 'https://pan.example.com/f/abc.mp4');
+    });
+
+    test('parse=1 且 playUrl 是指令时不能被当成地址', () {
+      final fields = parseVodPlayFields(<String, dynamic>{
+        'url': '',
+        'playUrl': 'json:https://parse.example.com/?url=',
+        'parse': 1,
+      });
+      expect(fields.url, '');
+    });
+
     test('无 playUrl 时地址就是 url', () {
       final fields = parseVodPlayFields(<String, dynamic>{
         'url': 'https://x/a.m3u8',

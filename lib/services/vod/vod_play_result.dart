@@ -93,8 +93,10 @@ VodPlayFields parseVodPlayFields(Map<String, dynamic> json) {
   final directive = playUrl.startsWith('json:') || playUrl.startsWith('parse:');
   String resolved;
   if (parse == 1) {
-    // 需解析：把真实页面地址交给 UI 嗅探；playUrl 只是解析方式。
-    resolved = url;
+    // 需解析：把真实页面地址交给 UI 嗅探。但部分网盘 spider 把地址放在
+    // playUrl、url 留空，这时不能因为 parse=1 就丢掉它——否则表现为
+    // 「网盘类播放地址全部为空」。指令型 playUrl 不是地址，仍不采用。
+    resolved = url.isNotEmpty ? url : (directive ? '' : playUrl);
   } else if (directive) {
     resolved = url;
   } else if (playUrl.isNotEmpty && url.isNotEmpty) {
