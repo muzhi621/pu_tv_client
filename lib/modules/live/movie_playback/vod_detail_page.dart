@@ -4,6 +4,7 @@ import 'package:cached_network_image/cached_network_image.dart';
 import 'package:pure_live/exports/exports.dart';
 import 'package:pure_live/modules/live/movie_playback/vod_play_launcher.dart';
 import 'package:pure_live/services/remote_config/remote_config.dart';
+import 'package:pure_live/services/vod/vod_detail_cache.dart';
 import 'package:pure_live/services/vod/vod_sniffer.dart';
 
 /// 单个影视条目的详情与选集。
@@ -41,9 +42,22 @@ class _VodDetailPageState extends State<VodDetailPage> {
   bool _resolving = false;
   int _lineIndex = 0;
 
+  /// 与玩家页共享的缓存键，必须与 [VodSiteEngine.detail] 内部一致。
+  String get _cacheKey => VodDetailCache.keyFor(
+        widget.engine.cacheKey(widget.site),
+        widget.item.id,
+      );
+
   @override
   void initState() {
     super.initState();
+    // 命中缓存先铺内容，再走一次 _load（缓存内命中会同步返回），
+    // 这样从播放页返回重进不会闪一帧「正在读这个站的详情…」。
+    final cached = VodDetailCache.instance.peek(_cacheKey);
+    if (cached != null) {
+      _detail = cached;
+      _busy = false;
+    }
     _load();
   }
 
@@ -115,6 +129,9 @@ class _VodDetailPageState extends State<VodDetailPage> {
         }
       }
 
+      // 播放页返回会直接清栈回首页，本页 dispose 时再 unpin 就晚了。
+      // pin 自带 2 小时时限，足够覆盖一次观看，期间这部片不会被 LRU 挤掉。
+      VodDetailCache.instance.pin(_cacheKey);
       openVodPlayback(
         context,
         title: '${detail.name} ${episode.name}'.trim(),
@@ -124,7 +141,10 @@ class _VodDetailPageState extends State<VodDetailPage> {
       );
     } catch (error) {
       if (!mounted) return;
-      ToastUtil.show(_messageOf(error));
+      // 只有一条线路且失败时，告诉用户这是上游片源问题，别让他反复重试。
+      ToastUtil.show(_playableLines.length == 1
+          ? i18n('vod_single_line_failed')
+          : _messageOf(error));
     } finally {
       if (mounted) setState(() => _resolving = false);
     }

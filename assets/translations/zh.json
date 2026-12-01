@@ -3096,6 +3096,8 @@
   "vod_director": "导演",
   "vod_actor": "主演",
   "vod_site_empty": "站点返回了空内容，可能已失效",
+  "vod_home_degraded": "上游返回的内容不完整，已自动重试；仍不完整，换个站点通常更快",
+  "vod_single_line_failed": "片源只提供这一条线路，且当前无法播放；换站点可能更快",
   "vod_list_empty": "这个分类下没有内容",
   "vod_detail_failed": "详情加载失败",
   "vod_detail_no_episodes": "该条目没有可播放的选集",

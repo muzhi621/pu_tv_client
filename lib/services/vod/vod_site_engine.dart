@@ -14,6 +14,8 @@ import 'dart:convert';
 import 'tvbox_http_engine.dart';
 import 'tvbox_parser.dart' show VodPlayLine, VodSiteBridge, parsePlayLines;
 import 'vod_config.dart';
+import 'vod_detail_cache.dart';
+import 'vod_home_stability.dart';
 import 'vod_models.dart';
 import 'vod_spider_channel.dart';
 
@@ -72,14 +74,19 @@ class VodSiteEngine {
   final Set<String> _prepared = <String>{};
 
   /// 首页：分类 + 推荐。
-  Future<VodHome> home(VodSite site) async {
-    if (!site.requiresSpiderJar) {
-      return _http.home(site.toTvboxSite());
-    }
-    await _ensurePrepared(site);
-    final call = await VodSpiderChannel.homeContent(siteKey: _keyOf(site), filter: true);
-    final json = _requireJson(call, site, 'homeContent');
-    return parseVodHomeJson(json);
+  ///
+  /// 走 [VodHomeStability] 而不是直接打站点：同站并发合并、残缺重试一次、
+  /// 残缺结果不更新基线。具体理由见该类顶部注释。
+  Future<VodHome> home(VodSite site) {
+    final key = cacheKey(site);
+    return VodHomeStability.instance.load(key, () async {
+      if (!site.requiresSpiderJar) {
+        return _http.home(site.toTvboxSite());
+      }
+      await _ensurePrepared(site);
+      final call = await VodSpiderChannel.homeContent(siteKey: key, filter: true);
+      return parseVodHomeJson(_requireJson(call, site, 'homeContent'));
+    });
   }
 
   /// 分类列表。[tid] 为空表示「全部」。
@@ -105,21 +112,30 @@ class VodSiteEngine {
   }
 
   /// 详情与选集。
-  Future<VodDetail> detail(VodSite site, String vodId) async {
-    if (!site.requiresSpiderJar) {
-      return _http.detail(site.toTvboxSite(), vodId);
-    }
-    await _ensurePrepared(site);
-    final call = await VodSpiderChannel.detailContent(
-      siteKey: _keyOf(site),
-      ids: <String>[vodId],
+  ///
+  /// 详情是进入播放页前最慢的一步（一次完整请求 + 选集解析）。缓存 2 小时、
+  /// 最多 64 条，正在看的那部受保护 —— 从播放页返回重进不必再等上游。
+  Future<VodDetail> detail(VodSite site, String vodId) {
+    final siteKey = cacheKey(site);
+    return VodDetailCache.instance.load(
+      VodDetailCache.keyFor(siteKey, vodId),
+      () async {
+        if (!site.requiresSpiderJar) {
+          return _http.detail(site.toTvboxSite(), vodId);
+        }
+        await _ensurePrepared(site);
+        final call = await VodSpiderChannel.detailContent(
+          siteKey: siteKey,
+          ids: <String>[vodId],
+        );
+        final json = _requireJson(call, site, 'detailContent');
+        final list = asVodNodes(json['list']);
+        if (list.isEmpty) {
+          throw VodEngineException('详情为空，站点可能已失效', site: site.name, step: 'detail');
+        }
+        return parseVodDetailNode(list.first);
+      },
     );
-    final json = _requireJson(call, site, 'detailContent');
-    final list = asVodNodes(json['list']);
-    if (list.isEmpty) {
-      throw VodEngineException('详情为空，站点可能已失效', site: site.name, step: 'detail');
-    }
-    return parseVodDetailNode(list.first);
   }
 
   /// 搜索。`quick` 为 true 时 spider 一般只返回少量结果，用于输入联想。
@@ -211,8 +227,11 @@ class VodSiteEngine {
 
   // ---------------------------------------------------------------- 内部
 
-  /// spider 侧用裸 key 索引实例；旧配置可能没有 key，回退到 id（`源id:key`）。
-  String _keyOf(VodSite site) => site.key.isEmpty ? site.id : site.key;
+  /// 稳定的站点键。spider 侧用裸 key 索引实例；旧配置可能没有 key，
+  /// 回退到 id（`源id:key`）。UI 也要用它拼缓存键，所以是公开的。
+  String cacheKey(VodSite site) => site.key.isEmpty ? site.id : site.key;
+
+  String _keyOf(VodSite site) => cacheKey(site);
 
   /// 确保 spider 站点已建实例。jar 优先取站点级 jar（TVBox 站点自带的
   /// `jar` 字段、多仓聚合里的族 jar），没有才回退到源级 jar —— 聚合配置

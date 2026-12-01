@@ -5,6 +5,8 @@ import 'package:dpad/dpad.dart';
 import 'package:pure_live/exports/exports.dart';
 import 'package:pure_live/modules/live/movie_playback/vod_detail_page.dart';
 import 'package:pure_live/services/remote_config/remote_config.dart';
+import 'package:pure_live/services/vod/vod_detail_cache.dart';
+import 'package:pure_live/services/vod/vod_home_stability.dart';
 import 'package:pure_live/services/vod/vod_jar_warmer.dart';
 
 /// 影音板块的点播浏览页。
@@ -101,6 +103,9 @@ class _VodBrowsePageState extends State<VodBrowsePage> {
     if (!mounted) return;
     final next = RemoteConfigService.vod;
     if (next.sites.isEmpty) return;
+    // 站点 id 可能被复用，新配置下的详情/基线不能沿用旧的。
+    VodDetailCache.instance.clear();
+    VodHomeStability.instance.clear();
     setState(() {
       _config = next;
       _engine = VodSiteEngine(config: next);
@@ -121,6 +126,8 @@ class _VodBrowsePageState extends State<VodBrowsePage> {
     await RemoteConfigService.forceSync();
     if (!mounted) return;
     final next = RemoteConfigService.vod;
+    VodDetailCache.instance.clear();
+    VodHomeStability.instance.clear();
     setState(() {
       _config = next;
       _engine = VodSiteEngine(config: next);
@@ -160,7 +167,14 @@ class _VodBrowsePageState extends State<VodBrowsePage> {
         _home = home;
         _busy = false;
         _preparing = false;
-        if (home.isEmpty) _error = i18n('vod_site_empty');
+        // 残缺结果已经自动重试过一次；仍残缺时说清是上游给的不完整，
+        // 比「这个站点暂时没有内容」更接近真相，也更好决定下一步动作。
+        // 用局部 engine 而不是 _engine：await 期间配置刷新可能已替换字段。
+        if (VodHomeStability.instance.isDegraded(engine.cacheKey(site))) {
+          _error = i18n('vod_home_degraded');
+        } else if (home.isEmpty) {
+          _error = i18n('vod_site_empty');
+        }
       });
     } catch (error) {
       if (!mounted) return;

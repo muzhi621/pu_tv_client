@@ -3096,6 +3096,8 @@
   "vod_director": "Director",
   "vod_actor": "Cast",
   "vod_site_empty": "The site returned nothing, it may be dead",
+  "vod_home_degraded": "The source returned incomplete content; an automatic retry did not help. Switching sites is usually faster",
+  "vod_single_line_failed": "This title has only one stream and it is unavailable; switching sites may be faster",
   "vod_list_empty": "Nothing in this category",
   "vod_detail_failed": "Failed to load details",
   "vod_detail_no_episodes": "No playable episodes",
