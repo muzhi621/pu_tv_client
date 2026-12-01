@@ -17,6 +17,7 @@ import 'vod_config.dart';
 import 'vod_detail_cache.dart';
 import 'vod_home_stability.dart';
 import 'vod_models.dart';
+import 'vod_play_result.dart';
 import 'vod_spider_channel.dart';
 
 /// 播放解析结果。
@@ -184,11 +185,12 @@ class VodSiteEngine {
       id: id,
     );
     final json = _requireJson(call, site, 'playerContent');
+    final fields = parseVodPlayFields(json);
     return VodPlayResolved(
-      url: vodText(json['url']),
+      url: fields.url,
       header: _parseHeader(json['header']),
-      parse: vodAsInt(json['parse']) ?? 0,
-      playUrl: vodText(json['playUrl']),
+      parse: fields.parse,
+      playUrl: fields.playUrl,
     );
   }
 

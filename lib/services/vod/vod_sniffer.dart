@@ -106,15 +106,18 @@ class VodSniffer {
 
   /// 组装请求头。
   ///
-  /// 单独写成一个方法而不是在 map 字面量里用 `for` + `if`：字面量里同一个
-  /// 常量键出现两次是编译错误（'user-agent' 既给默认值又可能被站点覆盖）。
+  /// 必须把站点给的头**全部**带上：解析页普遍校验 Referer / Cookie，
+  /// 只发 UA 会被拒，嗅探必然失败。UA 只在站点没给时才补默认值。
+  /// 用小写键归一，避免 `Referer` 与 `referer` 同时存在被服务端忽略。
   static Map<String, String> _requestHeaders(Map<String, String> headers) {
-    final result = <String, String>{'user-agent': _defaultUserAgent};
-    for (final entry in headers.entries) {
-      if (entry.key.toLowerCase() == 'user-agent') {
-        result['user-agent'] = entry.value;
+    final result = <String, String>{};
+    headers.forEach((key, value) {
+      final normalized = key.trim().toLowerCase();
+      if (normalized.isNotEmpty && value.isNotEmpty) {
+        result[normalized] = value.trim();
       }
-    }
+    });
+    result.putIfAbsent('user-agent', () => _defaultUserAgent);
     return result;
   }
 

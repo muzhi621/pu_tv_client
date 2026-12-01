@@ -21,6 +21,7 @@ import 'package:xml/xml.dart';
 
 import 'tvbox_parser.dart';
 import 'vod_models.dart';
+import 'vod_play_result.dart';
 
 // 使用方只 import 引擎就能拿到 VodItem / VodDetail 等模型，不必再记第二个路径。
 export 'vod_models.dart' show
@@ -383,7 +384,12 @@ class TvboxHttpEngine {
       }
       if (json == null) break;
 
-      final playUrl = vodText(json['url'] ?? json['playUrl'] ?? json['play_url']);
+      // url 可能是字符串/数组/对象三种形态，playUrl 是 host 前缀。
+      // 用统一解析，避免只取 vodText 把数组读成 "[...]" 这种非地址。
+      final playUrl = parseVodPlayFields(<String, dynamic>{
+        'url': json['url'] ?? json['play_url'],
+        'playUrl': json['playUrl'],
+      }).url;
       final message = vodText(json['message'] ?? json['msg'] ?? json['error']);
       final code = vodAsInt(json['code']);
       if (playUrl.isNotEmpty) {
