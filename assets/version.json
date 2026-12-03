@@ -1,7 +1,7 @@
 {
-  "version": "3.0.66",
-  "version_num": 130066,
-  "version_desc": "-新增「遍历全部分类」探测：逐类列出条目并对首条取详情，配置中心的登录入口一眼可见\n-新增「扫描宿主存储」：列出 spider 写入的 prefs 键（Cookie 打星标，值只显示前 12 字符），用于确定 Cookie 存放位置\n-详情页支持内联图片（data:image/base64）白底渲染，网盘配置中心的扫码二维码可以正常显示",
+  "version": "3.0.67",
+  "version_num": 130067,
+  "version_desc": "-新增云端网盘凭证下发：编辑器填一次 Cookie，所有终端打开影音即已登录，不必逐台扫码\n-修复宿主缺少 guava 并发类导致的崩溃：网盘等走异步任务的站点不再在播放阶段报 NoClassDefFoundError\n-诊断页新增「导出网盘凭证」，把已登录的 prefs 键值导出成可直接粘贴的 JSON\n-修复诊断页「输出」永久停在「执行中…」的问题，多步操作现在会显示走到第几步",
   "prerelease": false,
   "android_abis": [
     "armeabi-v7a",
