@@ -197,10 +197,18 @@ class VodSiteEngine {
       header: _parseHeader(json['header']),
       parse: fields.parse,
       playUrl: fields.playUrl,
-      // 入参一并带出：网盘类若把「名称|地址」拆错，光看返回定位不了。
-      raw: '[flag=$flag|id=$id] ${call.value ?? ''}',
+      // 返回在前、入参在后且 id 截断。网盘 id 常常是几百字符的 JWT，
+      // 旧顺序让一条 300 字的 toast 全被 id 占满，jar 真正的错误原因
+      // （token 过期 / 需要 VIP 等）永远看不到，等于没有诊断。
+      raw: '[返回] ${call.value ?? '（空）'} ｜ [入参] flag=$flag id=${_clip(id)}',
     );
   }
+
+  static String _clip(String value, [int max = 36]) =>
+      value.length > max ? '${value.substring(0, max)}…(${value.length}字)' : value;
+
+  /// 供详情页在 spider 返回空地址时取云端配置的 jx 解析接口。
+  VodConfig get config => _config ?? VodConfig.empty;
 
   /// 探测站点可用性。只发最轻的请求，只看「能不能拿到分类」。
   Future<VodSiteProbe> probe(VodSite site) async {

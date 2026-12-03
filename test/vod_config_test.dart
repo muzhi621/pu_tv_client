@@ -233,4 +233,16 @@ void main() {
       expect(config.jarTargets, isEmpty);
     });
   });
+
+
+  test('vod.parses 云端字段进入配置模型', () {
+    final config = VodConfig.fromSection(<String, dynamic>{
+      'parses': <dynamic>[
+        <String, dynamic>{'name': '王', 'type': 1, 'url': 'http://jx.example.com/?url='},
+      ],
+    });
+    expect(config.parses.single.name, '王');
+    expect(config.parses.single.isValid, isTrue);
+    expect(VodConfig.empty.parses, isEmpty);
+  });
 }

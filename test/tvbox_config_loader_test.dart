@@ -370,4 +370,48 @@ void main() {
       expect(out.sources.single.spiderMd5, 'cloud');
     });
   });
+
+  group('parses 透传', () {
+    test('从原始 TVBox 配置提取 jx 接口并按 url 去重', () {
+      final result = TvboxConfigParser.parse(
+        jsonEncode(<String, dynamic>{
+          'sites': <dynamic>[_rawSite('a1', 'https://a/api.php')],
+          'parses': <dynamic>[
+            <String, dynamic>{'name': '王', 'type': 1, 'url': 'http://jx.example.com/?url='},
+            <String, dynamic>{'name': '重复', 'type': 0, 'url': 'http://jx.example.com/?url='},
+            <String, dynamic>{'name': '非法', 'url': 'javascript:alert(1)'},
+          ],
+        }),
+        sourceId: 'vs_a',
+        baseUrl: _base,
+      );
+      expect(result.parses, hasLength(1));
+      expect(result.parses.single.name, '王');
+      expect(result.parses.single.type, 1);
+    });
+
+    test('apply 合并云端 parses 与终端解析出的接口', () {
+      final parsed = TvboxConfigParser.parse(
+        jsonEncode(<String, dynamic>{
+          'sites': <dynamic>[_rawSite('a1', 'https://a/api.php')],
+          'parses': <dynamic>[
+            <String, dynamic>{'name': '终端', 'url': 'https://jx.example.com/?url='},
+          ],
+        }),
+        sourceId: 'vs_a',
+        baseUrl: _base,
+      );
+      final config = VodConfig.fromSection(<String, dynamic>{
+        'sources': <dynamic>[
+          <String, dynamic>{'id': 'vs_a', 'mode': 'url', 'url': _base},
+        ],
+        'parses': <dynamic>[
+          <String, dynamic>{'name': '云端', 'url': 'https://cloud.example.com/jx?url='},
+        ],
+      });
+      final out = TvboxConfigLoader.apply(
+        config, <String, TvboxConfigResult>{'vs_a': parsed});
+      expect(out.parses.map((item) => item.name), <String>['云端', '终端']);
+    });
+  });
 }

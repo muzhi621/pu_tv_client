@@ -12,6 +12,7 @@ class VodConfig {
     this.managed = false,
     this.sources = const <VodSource>[],
     this.sites = const <VodSite>[],
+    this.parses = const <VodParseConfig>[],
     this.sourceIds = const <String>[],
     this.siteIds = const <String>[],
     this.defaultSiteId = '',
@@ -25,6 +26,7 @@ class VodConfig {
       managed: raw['managed'] == true,
       sources: _list(raw['sources']).map(VodSource.fromJson).toList(growable: false),
       sites: _list(raw['sites']).map(VodSite.fromJson).toList(growable: false),
+      parses: _list(raw['parses']).map(VodParseConfig.fromJson).toList(growable: false),
       sourceIds: _strings(raw['sourceIds']),
       siteIds: _strings(raw['siteIds']),
       // 云端「默认站点」：打开影音时先选谁。服务端已在展开时校验过它确实
@@ -41,6 +43,10 @@ class VodConfig {
   final bool managed;
   final List<VodSource> sources;
   final List<VodSite> sites;
+
+  /// 配置里的 jx 解析接口。`parse=1` 或 spider 返回空地址时依次尝试，
+  /// 网盘/盘搜类源离开这些接口基本播不了。
+  final List<VodParseConfig> parses;
 
   /// 设备引用的源 id（管理用；终端播放时看 `sources` 就够）。
   final List<String> sourceIds;
@@ -141,6 +147,31 @@ class VodJarTarget {
 
   @override
   String toString() => 'VodJarTarget($url, md5: ${md5.isEmpty ? '-' : md5})';
+}
+
+/// TVBox 配置里的一个解析接口。`type=1` 通常是网页型（拼上地址后从返回页
+/// 嗅探流），`type=0` 通常是 JSON 型（拼上地址后直接读 `url` 字段）。
+/// 两种都交给 VodParseService 用同一套嗅探逻辑处理，避免类型判断漂移。
+class VodParseConfig {
+  const VodParseConfig({
+    required this.name,
+    required this.url,
+    this.type = 1,
+  });
+
+  factory VodParseConfig.fromJson(Map<String, dynamic> json) => VodParseConfig(
+        name: _str(json['name']),
+        url: _str(json['url']),
+        type: json['type'] is int
+            ? json['type'] as int
+            : int.tryParse(json['type']?.toString() ?? '') ?? 1,
+      );
+
+  final String name;
+  final String url;
+  final int type;
+
+  bool get isValid => url.startsWith('http://') || url.startsWith('https://');
 }
 
 class VodSource {

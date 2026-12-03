@@ -27,12 +27,14 @@ const int _maxSubConfigs = 12;
 class TvboxConfigResult {
   const TvboxConfigResult({
     this.sites = const <VodSite>[],
+    this.parses = const <VodParseConfig>[],
     this.jar = '',
     this.spiderMd5 = '',
     this.subUrls = const <String>[],
   });
 
   final List<VodSite> sites;
+  final List<VodParseConfig> parses;
   final String jar;
   final String spiderMd5;
   final List<String> subUrls;
@@ -52,6 +54,7 @@ class TvboxConfigResult {
         .toList(growable: false);
     return TvboxConfigResult(
       sites: cleaned,
+      parses: parses,
       jar: jar,
       spiderMd5: spiderMd5,
       subUrls: subUrls,
@@ -174,10 +177,25 @@ class TvboxConfigParser {
     final sites = <VodSite>[];
     final seen = <String>{};
     final subUrls = <String>[];
+    final parses = <VodParseConfig>[];
+    final seenParses = <String>{};
     String jar = '';
     String md5 = '';
 
     for (final config in configs) {
+      // 网盘/盘搜站的 playerContent 常返回空地址或 parse=1，只能靠配置里的
+      // jx 接口把分享页还原成流；云端 parsed 模式尚未下发这一节，所以
+      // url 模式必须从原始配置里带出来。
+      final rawParses = config['parses'];
+      if (rawParses is List) {
+        for (final item in rawParses) {
+          if (item is! Map) continue;
+          final parse = VodParseConfig.fromJson(Map<String, dynamic>.from(item));
+          if (!parse.isValid || !seenParses.add(parse.url)) continue;
+          parses.add(parse);
+        }
+      }
+
       final spider = parseSpider(config['spider'], baseUrl);
       if (jar.isEmpty && spider.jar.isNotEmpty) jar = spider.jar;
       if (md5.isEmpty && spider.md5.isNotEmpty) md5 = spider.md5;
@@ -245,6 +263,7 @@ class TvboxConfigParser {
 
     return TvboxConfigResult(
       sites: sites,
+      parses: parses,
       jar: jar,
       spiderMd5: md5,
       subUrls: subUrls,
@@ -301,6 +320,8 @@ class TvboxConfigLoader {
 
       final merged = List<VodSite>.from(main.sites);
       final seen = merged.map((site) => site.id).toSet();
+      final mergedParses = <VodParseConfig>[...main.parses];
+      final seenParses = mergedParses.map((item) => item.url).toSet();
       String jar = main.jar;
       String md5 = main.spiderMd5;
       for (final sub in main.subUrls) {
@@ -310,6 +331,9 @@ class TvboxConfigLoader {
               sourceId: sourceId, baseUrl: sub);
           if (jar.isEmpty && part.jar.isNotEmpty) jar = part.jar;
           if (md5.isEmpty && part.spiderMd5.isNotEmpty) md5 = part.spiderMd5;
+          for (final parse in part.parses) {
+            if (seenParses.add(parse.url)) mergedParses.add(parse);
+          }
           for (final site in part.sites) {
             if (merged.length >= _maxSitesPerSource) break;
             if (seen.add(site.id)) merged.add(site);
@@ -321,6 +345,7 @@ class TvboxConfigLoader {
       if (merged.isEmpty) return null;
       final result = TvboxConfigResult(
         sites: merged,
+        parses: mergedParses,
         jar: jar,
         spiderMd5: md5,
       ).dedupeJarAgainstSource();
@@ -343,6 +368,11 @@ class TvboxConfigLoader {
     final known = config.sources.map((source) => source.id).toSet();
     final sites = <VodSite>[];
     final sources = <VodSource>[];
+    final parses = <VodParseConfig>[...config.parses];
+    final seenParses = parses.map((item) => item.url).toSet();
+    for (final parse in results.values.expand((item) => item.parses)) {
+      if (seenParses.add(parse.url)) parses.add(parse);
+    }
     for (final source in config.sources) {
       final result = results[source.id];
       if (result != null && result.hasSites) {
@@ -366,6 +396,7 @@ class TvboxConfigLoader {
       managed: config.managed,
       sources: sources,
       sites: sites,
+      parses: parses,
       sourceIds: config.sourceIds,
       siteIds: config.siteIds,
       lockLibrary: config.lockLibrary,
