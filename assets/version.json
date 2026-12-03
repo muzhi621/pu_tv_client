@@ -1,7 +1,7 @@
 {
-  "version": "3.0.64",
-  "version_num": 130064,
-  "version_desc": "-新增 TVBox 诊断入口：影音页右上「诊断」可一键探测网盘配置中心\n-探测以真实站点参数调用 home/分类/action，原始返回直接显示，便于确定网盘 Cookie 的注入方式",
+  "version": "3.0.65",
+  "version_num": 130065,
+  "version_desc": "-影音页顶栏字号加大（选站点/站点名/搜索/刷新/翻页），远距离更易读\n-诊断入口移到顶栏左侧第二位，避免被挤出屏幕；网盘配置中心探测在诊断页内",
   "prerelease": false,
   "android_abis": [
     "armeabi-v7a",
