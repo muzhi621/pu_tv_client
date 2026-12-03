@@ -756,7 +756,7 @@ internal class VodSpiderBridge(
         if (failures.isNotEmpty()) {
             // 写了一半也算失败：调用方据此在诊断里提示，但不阻断播放流程。
             return mapOf(
-                "ok" to written > 0,
+                "ok" to (written > 0),
                 "written" to written,
                 "partial" to true,
                 "code" to "prefs_partial",
