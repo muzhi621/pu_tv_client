@@ -9,6 +9,8 @@ abstract final class AppRoutes {
   static const kIptvChannels = "/iptv_channels";
   /// EPG 节目指南（非 typed 路由，避免改动生成的 app_router.g.dart）。
   static const kEpgGuide = "/epg_guide";
+  /// TVBox 爬虫宿主诊断 / 网盘配置中心探测（非 typed 路由）。
+  static const kVodDiag = "/vod_diag";
 
   /// Followed rooms
   static const kFavorite = "/favorite";

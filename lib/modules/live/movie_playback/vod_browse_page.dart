@@ -422,6 +422,15 @@ class _VodBrowsePageState extends State<VodBrowsePage> {
             isSecondary: true,
             onTap: _keyword.isEmpty && _tid.isEmpty ? _loadHome : () => _loadCategory(_tid, page: _pageNo),
           ),
+          SizedBox(width: 14.ts(context)),
+          TvButton(
+            title: i18n('vod_diag_entry'),
+            icon: const Icon(Icons.bug_report_outlined),
+            iconPosition: TvIconPosition.left,
+            size: TvButtonSize.medium,
+            isSecondary: true,
+            onTap: () => context.push(AppRoutes.kVodDiag),
+          ),
         ],
       ),
     );

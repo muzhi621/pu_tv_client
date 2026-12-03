@@ -17,6 +17,7 @@ import 'package:pure_live/features/settings/pages/nav_order_section.dart';
 import 'package:pure_live/features/settings/pages/nav_icons_section.dart';
 import 'package:pure_live/modules/live/iptv/pages/iptv_sync_section.dart';
 import 'package:pure_live/modules/live/iptv/epg/epg_guide_page.dart';
+import 'package:pure_live/modules/live/movie_playback/vod_diag_page.dart';
 import 'package:pure_live/features/settings/pages/navigation_section.dart';
 import 'package:pure_live/features/settings/pages/update_history_page.dart';
 import 'package:pure_live/features/settings/pages/device_sync_section.dart';
@@ -313,6 +314,10 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: AppRoutes.kEpgGuide,
         builder: (context, state) => const EpgGuidePage(),
+      ),
+      GoRoute(
+        path: AppRoutes.kVodDiag,
+        builder: (context, state) => const VodDiagPage(),
       ),
     ],
   );

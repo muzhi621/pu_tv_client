@@ -28,6 +28,15 @@ class _VodDiagPageState extends ConsumerState<VodDiagPage> {
   String _ext = '';
   String? _selectedApi;
 
+  /// 当前选中的云端站点。jar 可能按 siteKey 隔离 spider 实例与它写入的
+  /// Cookie，所以探测配置中心必须用与真实播放完全一致的 key，不能沿用
+  /// 手输模式那个固定的 'diag'。
+  VodSite? _selectedSite;
+
+  /// 配置中心探测的原始输出，单独成段：用户在电视上只能截图，
+  /// jar 返回什么就原样摆出来，不做业务解读。
+  String _probeOutput = '';
+
   /// 云端下发的 TVBox 源与站点。电视上用遥控器打长 URL 不现实，
   /// 所以主路径是「从云端选源」，手输只作为兜底。
   VodConfig _vod = VodConfig.empty;
@@ -100,6 +109,7 @@ class _VodDiagPageState extends ConsumerState<VodDiagPage> {
       _preparation = null;
       _callResult = null;
       _selectedApi = null;
+      _selectedSite = null;
       _output = '已选源「${picked.name}」，jar: ${picked.jar}';
     });
   }
@@ -131,6 +141,7 @@ class _VodDiagPageState extends ConsumerState<VodDiagPage> {
       _selectedApi = picked.spiderKey;
       _ext = picked.ext;
       if (jar != null) _jarUrl = jar;
+      _selectedSite = picked;
       _inspection = null;
       _preparation = null;
       _callResult = null;
@@ -189,6 +200,7 @@ class _VodDiagPageState extends ConsumerState<VodDiagPage> {
       _preparation = null;
       _callResult = null;
       _selectedApi = null;
+      _selectedSite = null;
     });
   }
 
@@ -262,6 +274,113 @@ class _VodDiagPageState extends ConsumerState<VodDiagPage> {
             ? 'homeContent 成功（${call.elapsedMs} ms）\n\n${_preview(call.value)}'
             : 'homeContent 失败：\n${call.failure!.summary}'
                 '${call.failure!.stack == null ? '' : '\n\n${call.failure!.stack}'}';
+      });
+    });
+  }
+
+  /// 配置中心探测：用真实站点的 key/ext 建实例，把 spider 能吐出来的
+  /// 入口全部调一遍并原样攒起来。
+  ///
+  /// 为什么四个入口都调：加固 jar 的登录/Cookie 入口没有公开协议，
+  /// 可能藏在 home 的 class 里、某个分类的 tid 里，也可能只认 action。
+  /// 与其猜一个字段名改一版发一次，不如真机一次把原始返回拍回来。
+  Future<void> _probeConfigCenter() async {
+    final site = _selectedSite;
+    if (site == null) {
+      setState(() => _probeOutput = '先用「从云端选站点」选中「配置中心」站点。');
+      return;
+    }
+    final key = site.key.isEmpty ? site.id : site.key;
+    final jar = _vod.jarFor(site);
+    if (jar == null) {
+      setState(() => _probeOutput = '该站点所属源没有 jar，无法加载配置中心 spider。');
+      return;
+    }
+    await _guard(() async {
+      final lines = <String>[
+        '站点：${site.name}（${site.api}）',
+        'siteKey：$key',
+        'ext：${site.ext.isEmpty ? '(空)' : site.ext}',
+      ];
+      final prepared = await VodSpiderChannel.prepareSite(
+        siteKey: key,
+        jarUrl: jar,
+        api: site.api,
+        ext: site.ext,
+        jarMd5: _vod.spiderMd5For(site) ?? '',
+        force: true,
+      );
+      if (!mounted) return;
+      if (!prepared.ok) {
+        setState(() {
+          _probeOutput = '${lines.join('\n')}\n\n实例化失败：\n${prepared.failure!.summary}';
+        });
+        return;
+      }
+      lines.add('实例化：成功（${prepared.initModes.join(' + ')}）');
+
+      // 依次探测：home 通常列网盘入口，分类和详情可能带登录地址，
+      // action 是部分 jar 的 Cookie 写入口。任一失败都要记下来，
+      // 「不支持」本身也是判断协议的关键信息。
+      await _probeStep(lines, 'homeContent(filter=true)',
+          () => VodSpiderChannel.homeContent(siteKey: key, filter: true));
+      if (!mounted) return;
+      await _probeStep(lines, 'categoryContent(tid=1)',
+          () => VodSpiderChannel.categoryContent(siteKey: key, tid: '1'));
+      if (!mounted) return;
+      await _probeStep(lines, 'action(login)',
+          () => VodSpiderChannel.action(siteKey: key, action: 'login'));
+      if (!mounted) return;
+      await _probeStep(lines, 'action(cookie)',
+          () => VodSpiderChannel.action(siteKey: key, action: 'cookie'));
+      if (!mounted) return;
+      setState(() => _probeOutput = lines.join('\n\n'));
+    });
+  }
+
+  /// 单步探测：把返回原文按 600 字截断（超出部分对判断协议没帮助，
+  /// 反而会把前面几步挤到屏幕外），失败原因一并保留。
+  Future<void> _probeStep(
+    List<String> lines,
+    String label,
+    Future<VodSpiderCall> Function() call,
+  ) async {
+    try {
+      final result = await call();
+      final value = (result.value ?? '').trim();
+      final shown = value.isEmpty
+          ? '(返回空)'
+          : value.length > 600
+              ? '${value.substring(0, 600)}…（共 ${value.length} 字）'
+              : value;
+      lines.add('$label（${result.elapsedMs} ms）：\n$shown');
+    } catch (error) {
+      lines.add('$label：异常 $error');
+    }
+  }
+
+  /// 自定义 action 探测：配置中心的写入口名字五花八门，
+  /// 允许手输一个字符串再试一次，原始返回照样显示。
+  Future<void> _probeCustomAction() async {
+    final site = _selectedSite;
+    if (site == null) {
+      setState(() => _probeOutput = '先选中「配置中心」站点。');
+      return;
+    }
+    final action = await TvDialogUtils.showInput(
+      context: context,
+      title: 'action 参数',
+      hintText: '例如 save / config / setCookie',
+    );
+    if (action == null || action.trim().isEmpty || !mounted) return;
+    final key = site.key.isEmpty ? site.id : site.key;
+    await _guard(() async {
+      final result = await VodSpiderChannel.action(siteKey: key, action: action.trim());
+      if (!mounted) return;
+      setState(() {
+        _probeOutput = 'action(${action.trim()})（${result.elapsedMs} ms）：\n'
+            '${_preview(result.value)}'
+            '${result.failure == null ? '' : '\n\n失败：${result.failure!.summary}'}';
       });
     });
   }
@@ -361,6 +480,8 @@ class _VodDiagPageState extends ConsumerState<VodDiagPage> {
           _card(tvTheme, '宿主环境', _buildEnvironment()),
           SizedBox(height: 16.ts(context)),
           _card(tvTheme, '云端配置', _buildCloudSection()),
+          SizedBox(height: 16.ts(context)),
+          _card(tvTheme, '网盘配置中心探测', _buildProbeSection()),
           SizedBox(height: 16.ts(context)),
           _card(tvTheme, 'spider jar', _buildJarSection()),
           if (_inspection != null) ...[
@@ -518,6 +639,59 @@ class _VodDiagPageState extends ConsumerState<VodDiagPage> {
             ),
           ],
         ),
+      ],
+    );
+  }
+
+  Widget _buildProbeSection() {
+    final tvTheme = context.tvTheme;
+    final site = _selectedSite;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          site == null
+              ? '先在上面「从云端选站点」选中「🐮配置┃中心🐮」。'
+              : '当前：${site.name}（${site.api}）· siteKey ${site.key.isEmpty ? site.id : site.key}',
+          style: AppTextStyles.t14.copyWith(
+            color: site == null ? tvTheme.secondaryTextColor : tvTheme.primaryTextColor,
+            height: 1.5,
+          ),
+        ),
+        SizedBox(height: 6.ts(context)),
+        Text(
+          '一键探测会用真实站点参数调用 home / 分类 / action，把原始返回显示出来。'
+          '电视上直接拍照即可，不需要复制文本。',
+          style: AppTextStyles.t14.copyWith(color: tvTheme.secondaryTextColor, height: 1.5),
+        ),
+        SizedBox(height: 10.ts(context)),
+        Wrap(
+          spacing: 12.ts(context),
+          runSpacing: 12.ts(context),
+          children: [
+            TvButton(
+              title: '一键探测配置中心',
+              size: TvButtonSize.small,
+              onTap: _busy ? null : _probeConfigCenter,
+            ),
+            TvButton(
+              title: '自定义 action',
+              size: TvButtonSize.small,
+              isSecondary: true,
+              onTap: _busy || site == null ? null : _probeCustomAction,
+            ),
+          ],
+        ),
+        if (_probeOutput.isNotEmpty) ...[
+          SizedBox(height: 12.ts(context)),
+          Text(
+            _probeOutput,
+            style: AppTextStyles.t14.copyWith(
+              color: tvTheme.primaryTextColor,
+              height: 1.5,
+            ),
+          ),
+        ],
       ],
     );
   }

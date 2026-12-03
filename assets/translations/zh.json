@@ -3122,5 +3122,6 @@
   "decoder_system": "系统解码",
   "decoder_hw": "硬件解码",
   "decoder_sw": "软件解码",
-  "decoder_reenter_hint": "解码方式已切换"
+  "decoder_reenter_hint": "解码方式已切换",
+  "vod_diag_entry": "诊断"
 }

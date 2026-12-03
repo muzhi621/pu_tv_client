@@ -1,7 +1,7 @@
 {
-  "version": "3.0.63",
-  "version_num": 130063,
-  "version_desc": "-接入配置里的 jx 解析接口（parses）：网盘/盘搜站点播放地址为空或需要解析时自动尝试\n-云端导入 TVBox 配置时一并保存解析接口，随站点下发到终端\n-播放诊断把爬虫原始返回放在最前面，截图即可看到真实报错原因\n-IPTV 源里的 127.0.0.1:1/proxy 占位地址自动解包直连",
+  "version": "3.0.64",
+  "version_num": 130064,
+  "version_desc": "-新增 TVBox 诊断入口：影音页右上「诊断」可一键探测网盘配置中心\n-探测以真实站点参数调用 home/分类/action，原始返回直接显示，便于确定网盘 Cookie 的注入方式",
   "prerelease": false,
   "android_abis": [
     "armeabi-v7a",
