@@ -203,6 +203,45 @@ class VodSpiderChannel {
   }) =>
       _call(siteKey, 'action', <String, dynamic>{'action': action});
 
+  /// 宿主存储扫描：spider 与我们同进程，它写的 Cookie/配置都在本应用数据目录。
+  ///
+  /// 加固 jar 的键名静态读不出来，但存储是明文的——这一步是确定「Cookie 存在
+  /// 哪个 prefs 键」最快的办法。值只回显前 12 个字符，凭证明文不进日志。
+  static Future<VodStorageScan> storageScan() async {
+    final raw = await _invokeMap('storageScan');
+    if (raw == null || raw['ok'] != true) {
+      return VodStorageScan(failure: _failureOf(raw));
+    }
+    final prefs = _asMapList(raw['prefs'])
+        .map(
+          (file) => VodStorageFile(
+            name: file['file']?.toString() ?? '',
+            bytes: _asInt(file['bytes']),
+            items: _asMapList(file['items'])
+                .map(
+                  (item) => VodStorageEntry(
+                    key: item['key']?.toString() ?? '',
+                    type: item['type']?.toString() ?? '',
+                    length: _asInt(item['length']),
+                    preview: item['preview']?.toString() ?? '',
+                  ),
+                )
+                .toList(growable: false),
+          ),
+        )
+        .toList(growable: false);
+    final files = _asMapList(raw['files'])
+        .map(
+          (item) => VodStorageFile(
+            name: item['name']?.toString() ?? '',
+            bytes: _asInt(item['bytes']),
+            items: const <VodStorageEntry>[],
+          ),
+        )
+        .toList(growable: false);
+    return VodStorageScan(prefs: prefs, files: files);
+  }
+
   /// 释放实例。不传 `siteKey` 表示全量释放（切源、退出影音板块时用）。
   static Future<void> releaseSite({String? siteKey}) async {
     await _invokeMap('releaseSite', <String, dynamic>{'siteKey': siteKey ?? ''});
@@ -334,6 +373,53 @@ class VodSpiderFailure {
 
   @override
   String toString() => summary;
+}
+
+/// 宿主存储扫描结果：shared_prefs 各文件的键值形状 + files 目录清单。
+class VodStorageScan {
+  const VodStorageScan({
+    this.failure,
+    this.prefs = const <VodStorageFile>[],
+    this.files = const <VodStorageFile>[],
+  });
+
+  final VodSpiderFailure? failure;
+
+  /// `shared_prefs/*.xml` 逐个展开的键。
+  final List<VodStorageFile> prefs;
+
+  /// 应用私有 files 目录顶层清单（含 jar 缓存目录名）。
+  final List<VodStorageFile> files;
+
+  bool get ok => failure == null;
+}
+
+class VodStorageFile {
+  const VodStorageFile({
+    required this.name,
+    required this.bytes,
+    required this.items,
+  });
+
+  final String name;
+  final int bytes;
+  final List<VodStorageEntry> items;
+}
+
+class VodStorageEntry {
+  const VodStorageEntry({
+    required this.key,
+    required this.type,
+    required this.length,
+    required this.preview,
+  });
+
+  final String key;
+  final String type;
+  final int length;
+
+  /// 值的**前 12 个字符**，用于认出是 Cookie 又不泄露全值。
+  final String preview;
 }
 
 class VodCachedJar {

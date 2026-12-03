@@ -75,6 +75,9 @@ internal class VodSpiderBridge(
         private const val JAR_DIR = "vod_spider"
         private const val DEX_DIR = "vod_spider_dex"
 
+        /** 存储扫描时每个值最多回显多少字符（够认出是 Cookie，又不至于泄露全值）。 */
+        private const val STORAGE_PREVIEW_CHARS = 12
+
         /** dex 字符串池里的 spider 类描述符：`Lcom/github/catvod/spider/Xxx;`。 */
         private val DEX_CLASS_RE = Regex("Lcom/github/catvod/spider/([A-Za-z0-9_$]{1,80});")
 
@@ -254,6 +257,7 @@ internal class VodSpiderBridge(
             "prepareSite" -> ::handlePrepareSite
             "invoke" -> ::handleInvoke
             "releaseSite" -> ::handleReleaseSite
+            "storageScan" -> ::handleStorageScan
             "clearCache" -> ::handleClearCache
             else -> {
                 result.notImplemented()
@@ -621,6 +625,52 @@ internal class VodSpiderBridge(
         val removed = spiders.remove(siteKey)
         removed?.let { runCatching { callQuietly(it.instance, "destroy") } }
         return mapOf("ok" to true, "released" to siteKey, "existed" to (removed != null))
+    }
+
+    // ------------------------------------------------------- 宿主存储扫描
+
+    /**
+     * spider 与我们同进程，它写的 Cookie / 配置最终都落在本应用数据目录。
+     * 加固壳里的键名静态读不出来，从存储侧反查最直接：列出每个 prefs 文件的
+     * 键名、值类型、长度与**前若干字符**。
+     *
+     * 为什么不返回完整值：这些值就是账号凭证，一旦进日志/截图等于泄露。
+     * 判断「有没有登录」「存在哪个键」只需要形状，取全值留给后续的加密上报。
+     */
+    private fun handleStorageScan(call: MethodCall): Map<String, Any?> {
+        val prefs = mutableListOf<Map<String, Any?>>()
+        val prefsDir = File(context.applicationInfo.dataDir, "shared_prefs")
+        prefsDir.listFiles()?.sortedBy { it.name }?.forEach { file ->
+            if (!file.isFile || !file.name.endsWith(".xml")) return@forEach
+            val name = file.name.removeSuffix(".xml")
+            // 用 SharedPreferences 读，而不是自己解 xml：类型转换与转义都由系统处理。
+            val all = runCatching {
+                context.getSharedPreferences(name, Context.MODE_PRIVATE).all
+            }.getOrNull()
+            val items = all?.entries?.sortedBy { it.key }?.map { entry ->
+                val text = entry.value?.toString().orEmpty()
+                mapOf(
+                    "key" to entry.key,
+                    "type" to (entry.value?.javaClass?.simpleName ?: "null"),
+                    "length" to text.length,
+                    "preview" to text.take(STORAGE_PREVIEW_CHARS),
+                )
+            }.orEmpty()
+            prefs.add(
+                mapOf("file" to file.name, "bytes" to file.length(), "items" to items),
+            )
+        }
+        val files = context.filesDir.listFiles()
+            ?.sortedBy { it.name }
+            ?.take(30)
+            ?.map {
+                mapOf(
+                    "name" to it.name,
+                    "bytes" to if (it.isFile) it.length() else -1L,
+                )
+            }
+            .orEmpty()
+        return mapOf("ok" to true, "prefs" to prefs, "files" to files)
     }
 
     private fun handleClearCache(call: MethodCall): Map<String, Any?> {
