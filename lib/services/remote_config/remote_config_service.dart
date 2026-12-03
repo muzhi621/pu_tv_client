@@ -510,37 +510,64 @@ class RemoteConfigService {
     final pan = document.section('pan');
     if (!rcBool(pan['managed'], false)) return;
 
-    final prefsFile = (pan['prefsFile'] ?? '').toString().trim();
-    final entries = <VodPrefsEntry>[];
-    final rawEntries = pan['entries'];
-    if (rawEntries is List) {
-      for (final item in rawEntries) {
+    // 云端把账号引用展开成 targets（每个 prefs 文件一组）：夸克与百度可以同时下发。
+    final targets = <VodPrefsTarget>[];
+    final rawTargets = pan['targets'];
+    if (rawTargets is List) {
+      for (final item in rawTargets) {
         if (item is! Map) continue;
-        final key = (item['key'] ?? '').toString().trim();
-        if (key.isEmpty) continue;
-        entries.add(VodPrefsEntry(key: key, value: (item['value'] ?? '').toString()));
+        final file = (item['prefsFile'] ?? '').toString().trim();
+        final entries = _panEntries(item['entries']);
+        if (file.isEmpty || entries.isEmpty) continue;
+        targets.add(VodPrefsTarget(prefsFile: file, entries: entries));
       }
     }
-    if (prefsFile.isEmpty || entries.isEmpty) return;
+    // 老格式兜底：v3.0.67 及更早的服务端只下发单目标。
+    if (targets.isEmpty) {
+      final file = (pan['prefsFile'] ?? '').toString().trim();
+      final entries = _panEntries(pan['entries']);
+      if (file.isNotEmpty && entries.isNotEmpty) {
+        targets.add(VodPrefsTarget(prefsFile: file, entries: entries));
+      }
+    }
+    if (targets.isEmpty) return;
 
     // 先落本地：即使这次写 prefs 失败，下次启动也能拿这份配置重试。
     await RemoteConfigStore.setPanCredentials(jsonEncode(<String, dynamic>{
       'managed': true,
-      'prefsFile': prefsFile,
-      'entries': entries
-          .map((entry) => <String, String>{'key': entry.key, 'value': entry.value})
+      'targets': targets
+          .map((target) => <String, dynamic>{
+                'prefsFile': target.prefsFile,
+                'entries': target.entries
+                    .map((entry) => <String, String>{
+                          'key': entry.key,
+                          'value': entry.value,
+                        })
+                    .toList(growable: false),
+              })
           .toList(growable: false),
     }));
 
-    final result = await VodSpiderChannel.applyPrefs(
-      prefsFile: prefsFile,
-      entries: entries,
-    );
+    final result = await VodSpiderChannel.applyPrefs(targets: targets);
     if (!result.ok) {
-      debugPrint('[RemoteConfig] 网盘凭证写入 $prefsFile 失败: ${result.failure?.summary}');
+      debugPrint('[RemoteConfig] 网盘凭证写入失败: ${result.failure?.summary}');
     } else {
-      debugPrint('[RemoteConfig] 网盘凭证已写入 $prefsFile（${result.written} 个键）');
+      debugPrint('[RemoteConfig] 网盘凭证已写入 ${targets.length} 个 prefs 文件'
+          '（${result.written} 个键）');
     }
+  }
+
+  /// 把 `entries`（`[{key,value}]`）解析成强类型列表；非法项直接跳过。
+  static List<VodPrefsEntry> _panEntries(Object? raw) {
+    if (raw is! List) return const <VodPrefsEntry>[];
+    final entries = <VodPrefsEntry>[];
+    for (final item in raw) {
+      if (item is! Map) continue;
+      final key = (item['key'] ?? '').toString().trim();
+      if (key.isEmpty) continue;
+      entries.add(VodPrefsEntry(key: key, value: (item['value'] ?? '').toString()));
+    }
+    return entries;
   }
 
   static void _backupLocalOnce() {

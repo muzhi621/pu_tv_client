@@ -251,23 +251,46 @@ class VodSpiderChannel {
   /// 读取即可见 —— 所以「云端配一次、终端不用扫码」只需要这一步。
   ///
   /// 调用点固定在 `prepareSite` 之前：jar 可能在 init 时把 Cookie 抄进内存字段。
+  ///
+  /// v3.0.68 起支持多目标：云端把账号展开成 `targets`（每个 prefs 文件一组），
+  /// 夸克与百度可以同时下发。老的 `prefsFile` + `entries` 仍可用作单目标调用。
   static Future<VodPrefsWrite> applyPrefs({
-    required String prefsFile,
-    required List<VodPrefsEntry> entries,
+    String prefsFile = '',
+    List<VodPrefsEntry> entries = const <VodPrefsEntry>[],
+    List<VodPrefsTarget> targets = const <VodPrefsTarget>[],
   }) async {
-    if (prefsFile.trim().isEmpty || entries.isEmpty) {
-      return const VodPrefsWrite(written: 0);
-    }
+    final resolved = <VodPrefsTarget>[
+      ...targets.where((target) =>
+          target.prefsFile.trim().isNotEmpty && target.entries.isNotEmpty),
+      if (prefsFile.trim().isNotEmpty && entries.isNotEmpty)
+        VodPrefsTarget(prefsFile: prefsFile, entries: entries),
+    ];
+    if (resolved.isEmpty) return const VodPrefsWrite(written: 0);
     final raw = await _invokeMap('applyPrefs', <String, dynamic>{
-      'prefsFile': prefsFile.trim(),
-      'entries': entries
-          .map((entry) => <String, String>{'key': entry.key, 'value': entry.value})
+      'targets': resolved
+          .map((target) => <String, dynamic>{
+                'prefsFile': target.prefsFile.trim(),
+                'entries': target.entries
+                    .map((entry) => <String, String>{
+                          'key': entry.key,
+                          'value': entry.value,
+                        })
+                    .toList(growable: false),
+              })
           .toList(growable: false),
     });
     if (raw == null || raw['ok'] != true) {
       return VodPrefsWrite(written: 0, failure: _failureOf(raw));
     }
-    return VodPrefsWrite(written: _asInt(raw['written']));
+    return VodPrefsWrite(
+      written: _asInt(raw['written']),
+      failure: raw['partial'] == true
+          ? VodSpiderFailure(
+              code: 'prefs_partial',
+              message: (raw['message'] ?? '部分 prefs 文件写入失败').toString(),
+            )
+          : null,
+    );
   }
 
   /// 释放实例。不传 `siteKey` 表示全量释放（切源、退出影音板块时用）。
@@ -383,6 +406,17 @@ class VodPrefsEntry {
 
   final String key;
   final String value;
+}
+
+/// 一个 prefs 文件的完整写入目标（来自云端 `sections.pan.targets`）。
+///
+/// 不同网盘的登录态落在不同文件里（夸克 `NewWxovFw_preferences.xml`、
+/// 百度 `com.mystyle.sutv.tv_preferences.xml`），所以一次同步可能要写多个文件。
+class VodPrefsTarget {
+  const VodPrefsTarget({required this.prefsFile, required this.entries});
+
+  final String prefsFile;
+  final List<VodPrefsEntry> entries;
 }
 
 /// 网盘凭证写入结果。`written` 是真正落盘的键数（非法键会被原生侧跳过）。
