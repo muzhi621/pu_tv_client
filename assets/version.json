@@ -1,7 +1,7 @@
 {
-  "version": "3.0.65",
-  "version_num": 130065,
-  "version_desc": "-影音页顶栏字号加大（选站点/站点名/搜索/刷新/翻页），远距离更易读\n-诊断入口移到顶栏左侧第二位，避免被挤出屏幕；网盘配置中心探测在诊断页内",
+  "version": "3.0.66",
+  "version_num": 130066,
+  "version_desc": "-新增「遍历全部分类」探测：逐类列出条目并对首条取详情，配置中心的登录入口一眼可见\n-新增「扫描宿主存储」：列出 spider 写入的 prefs 键（Cookie 打星标，值只显示前 12 字符），用于确定 Cookie 存放位置\n-详情页支持内联图片（data:image/base64）白底渲染，网盘配置中心的扫码二维码可以正常显示",
   "prerelease": false,
   "android_abis": [
     "armeabi-v7a",
