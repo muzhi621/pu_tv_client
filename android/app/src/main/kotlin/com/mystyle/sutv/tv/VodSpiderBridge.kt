@@ -703,44 +703,66 @@ internal class VodSpiderBridge(
      * 就把 Cookie 抄进内存字段，事后再写就赶不上。
      */
     private fun handleApplyPrefs(call: MethodCall): Map<String, Any?> {
-        val prefsFile = call.argument<String>("prefsFile")?.trim().orEmpty()
-        if (!PREFS_FILE_RE.matches(prefsFile)) {
-            return mapOf(
-                "ok" to false,
-                "code" to "bad_prefs_file",
-                "message" to "prefs 文件名不合法：$prefsFile",
-                "hint" to "只允许字母数字与 _ . -，且必须以 .xml 结尾",
+        // 多目标：一次同步可能同时要写夸克和百度的 prefs。老客户端只传
+        // prefsFile + entries，这里统一拼成 targets 处理，两条路复用一套校验。
+        val rawTargets = call.argument<List<*>>("targets")
+        val targets: List<Pair<String, List<*>>> = if (!rawTargets.isNullOrEmpty()) {
+            rawTargets.mapNotNull { raw ->
+                val item = raw as? Map<*, *> ?: return@mapNotNull null
+                val file = item["prefsFile"]?.toString()?.trim().orEmpty()
+                val entries = item["entries"] as? List<*> ?: emptyList<Any>()
+                file to entries
+            }
+        } else {
+            listOf(
+                call.argument<String>("prefsFile")?.trim().orEmpty()
+                    to (call.argument<List<*>>("entries") ?: emptyList<Any>()),
             )
         }
-        val entries = call.argument<List<*>>("entries").orEmpty()
         // 用 applicationContext：与 jar 拿到的 Context 是同一个 ContextImpl，
         // 才能命中同一个 prefs 实例缓存。
         val app = context.applicationContext ?: context
-        val prefs = app.getSharedPreferences(prefsFile.removeSuffix(".xml"), Context.MODE_PRIVATE)
-        val editor = prefs.edit()
         var written = 0
-        for (raw in entries) {
-            val item = raw as? Map<*, *> ?: continue
-            val key = item["key"]?.toString()?.trim().orEmpty()
-            if (!PREFS_KEY_RE.matches(key)) continue
-            val value = item["value"]?.toString().orEmpty().replace(CONTROL_CHARS_RE, "")
-            if (value.length > MAX_PREFS_VALUE_CHARS) continue
-            editor.putString(key, value)
-            written++
+        val failures = mutableListOf<String>()
+        for ((prefsFile, entries) in targets) {
+            if (!PREFS_FILE_RE.matches(prefsFile)) {
+                if (prefsFile.isNotEmpty()) failures.add("$prefsFile 文件名不合法")
+                continue
+            }
+            val prefs = app.getSharedPreferences(prefsFile.removeSuffix(".xml"), Context.MODE_PRIVATE)
+            val editor = prefs.edit()
+            var count = 0
+            for (raw in entries) {
+                val item = raw as? Map<*, *> ?: continue
+                val key = item["key"]?.toString()?.trim().orEmpty()
+                if (!PREFS_KEY_RE.matches(key)) continue
+                val value = item["value"]?.toString().orEmpty().replace(CONTROL_CHARS_RE, "")
+                if (value.length > MAX_PREFS_VALUE_CHARS) continue
+                editor.putString(key, value)
+                count++
+            }
+            if (count == 0) continue
+            // commit 而不是 apply：紧接着就要 prepareSite，必须确保已经落盘。
+            if (!editor.commit()) {
+                failures.add("写入 $prefsFile 失败")
+                continue
+            }
+            written += count
+            Log.i(TAG, "applyPrefs: 已写入 $count 个键到 $prefsFile")
         }
-        if (written == 0) {
+        if (written == 0 && failures.isEmpty()) {
             return mapOf("ok" to true, "written" to 0)
         }
-        // commit 而不是 apply：紧接着就要 prepareSite，必须确保已经落盘。
-        val committed = editor.commit()
-        if (!committed) {
+        if (failures.isNotEmpty()) {
+            // 写了一半也算失败：调用方据此在诊断里提示，但不阻断播放流程。
             return mapOf(
-                "ok" to false,
-                "code" to "prefs_commit_failed",
-                "message" to "写入 $prefsFile 失败",
+                "ok" to written > 0,
+                "written" to written,
+                "partial" to true,
+                "code" to "prefs_partial",
+                "message" to failures.joinToString("；"),
             )
         }
-        Log.i(TAG, "applyPrefs: 已写入 $written 个键到 $prefsFile")
         return mapOf("ok" to true, "written" to written)
     }
 
