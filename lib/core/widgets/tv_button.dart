@@ -22,6 +22,11 @@ class TvButton extends StatelessWidget {
   final bool disableScale;
   final FocusNode? focusNode;
 
+  /// Optional font-size override in design sp. Keeps the size preset's padding
+  /// and icon metrics intact — for spots like the movie top bar where the label
+  /// must read from across the room but growing the whole pill would overflow.
+  final double? fontSize;
+
   const TvButton({
     super.key,
     required this.title,
@@ -36,12 +41,16 @@ class TvButton extends StatelessWidget {
     this.useFadedFocus = false,
     this.disableScale = false,
     this.focusNode,
+    this.fontSize,
   });
 
   @override
   Widget build(BuildContext context) {
     final activeTheme = context.tvTheme;
-    final (padding, baseTextStyle, iconSize, space) = _getSizeConfig(context, iconPosition);
+    final (padding, presetStyle, iconSize, space) = _getSizeConfig(context, iconPosition);
+    final baseTextStyle = fontSize == null
+        ? presetStyle
+        : presetStyle.copyWith(fontSize: AppTextStyles.of(fontSize!).fontSize);
 
     final borderRadius = BorderRadius.circular(999);
 
