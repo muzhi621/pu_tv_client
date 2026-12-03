@@ -91,6 +91,25 @@
 -keep class org.jsoup.** { *; }
 -dontwarn org.jsoup.**
 
+# catvod-api 的 utils/Task 用 Guava 的 ListenableFuture 体系包异步任务。
+# R8 在 -keep com.github.catvod.** 的前提下仍可能把这些「只被 jar 字节码引用、
+# 宿主自己的 Java 代码没调用」的类裁掉：实测 3.0.66 真机诊断页显示
+#   宿主契约类 缺失 com.google.common.util.concurrent.MoreExecutors
+# 而 Task 的常量池里明确写着 MoreExecutors / Futures / ListenableFuture /
+# ListenableFutureTask / ListeningExecutorService / SettableFuture / FutureCallback。
+# 一旦缺失，任何调 Task.single/create 的 spider 在运行时就是
+# NoClassDefFoundError，表现为「分类能出、点进去播放全报错」。
+# Decoder 还用到 com.google.common.net.HttpHeaders。
+-keep class com.google.common.util.concurrent.MoreExecutors { *; }
+-keep class com.google.common.util.concurrent.Futures { *; }
+-keep class com.google.common.util.concurrent.SettableFuture { *; }
+-keep class com.google.common.util.concurrent.ListenableFutureTask { *; }
+-keep interface com.google.common.util.concurrent.ListenableFuture { *; }
+-keep interface com.google.common.util.concurrent.ListeningExecutorService { *; }
+-keep interface com.google.common.util.concurrent.FutureCallback { *; }
+-keep class com.google.common.net.HttpHeaders { *; }
+-dontwarn com.google.common.**
+
 # 原先只 keep 了 OkHttp（catvod 的 Util 读它的 VERSION 静态字段），
 # 上面整包 keep 已覆盖，这里保留说明不重复写规则。
 # -keep class okhttp3.OkHttp { *; }
