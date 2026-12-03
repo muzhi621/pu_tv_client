@@ -3123,5 +3123,6 @@
   "decoder_hw": "Hardware decode",
   "decoder_sw": "Software decode",
   "decoder_reenter_hint": "Decoder switched",
-  "vod_diag_entry": "Diagnostics"
+  "vod_diag_entry": "Diagnostics",
+  "vod_no_home_items": "This site has no home recommendations. Pick a category above."
 }

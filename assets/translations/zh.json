@@ -3123,5 +3123,6 @@
   "decoder_hw": "硬件解码",
   "decoder_sw": "软件解码",
   "decoder_reenter_hint": "解码方式已切换",
-  "vod_diag_entry": "诊断"
+  "vod_diag_entry": "诊断",
+  "vod_no_home_items": "该站点首页没有推荐内容，请从上方分类进入。"
 }

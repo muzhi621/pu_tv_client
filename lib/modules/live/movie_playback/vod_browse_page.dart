@@ -475,6 +475,19 @@ class _VodBrowsePageState extends State<VodBrowsePage> {
       children: [
         if (_keyword.isEmpty) _buildCategories(tvTheme) else _buildSearchHint(tvTheme),
         SizedBox(height: 14.ts(context)),
+        // 配置中心这类站点首页本来就没有推荐，只有分类：不报错，但要说一句
+        // 「从上面选分类」，否则一片空白会被当成加载失败。
+        if (_tid.isEmpty && _keyword.isEmpty && items.isEmpty)
+          Padding(
+            padding: EdgeInsets.symmetric(horizontal: _pagePadding.ts(context)),
+            child: Text(
+              i18n('vod_no_home_items'),
+              style: AppTextStyles.t18.copyWith(
+                color: tvTheme.secondaryTextColor,
+                height: 1.5,
+              ),
+            ),
+          ),
         Expanded(
           child: GridView.builder(
             padding: EdgeInsets.fromLTRB(
