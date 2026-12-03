@@ -46,13 +46,16 @@ class VodHomeStability {
   ) async {
     try {
       var result = await fetch();
-      var degraded = _looksDegraded(result, _baseline[key]);
-      if (degraded) {
+      // 「分类在、首页空」既可能是网关型 spider 的偶发残缺，也可能是配置中心
+      // 这类**本来就没有首页内容**的站点（分类就是它的全部入口）。所以只重试
+      // 一次，但不算残缺——否则电视上会一直挂一条「上游返回不完整」的红字，
+      // 把用户挡在真正可点的分类外面。
+      if (_needsRetry(result)) {
         // 第二次是同一个接口的原样重放：上游的偶发残缺（未知耗时、并发掐断）
         // 往往一次就能自愈。不做无限重试，慢源最多等两倍时间。
         result = await fetch();
-        degraded = _looksDegraded(result, _baseline[key]);
       }
+      final degraded = _looksDegraded(result, _baseline[key]);
 
       if (generation == _generation) {
         if (degraded) {
@@ -72,11 +75,12 @@ class VodHomeStability {
     }
   }
 
+  /// 值得再试一次的形状：完全没有内容，或者分类在但一条都没有。
+  bool _needsRetry(VodHome home) =>
+      home.isEmpty || (home.categories.isNotEmpty && home.items.isEmpty);
+
   bool _looksDegraded(VodHome home, int? baseline) {
     if (home.isEmpty) return true;
-    // 网关型 spider 解析出 0 条推荐时会回 {class:[...], list:[]}：
-    // 分类还在但内容空，正是「点进去什么都没有」的来源。
-    if (home.categories.isNotEmpty && home.items.isEmpty) return true;
     if (baseline != null && baseline >= 3 && home.categories.length * 2 < baseline) {
       return true;
     }

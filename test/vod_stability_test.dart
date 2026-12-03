@@ -107,22 +107,25 @@ void main() {
   group('首页稳定性', () {
     setUp(() => VodHomeStability.instance.clear());
 
-    test('残缺结果自动重试一次', () async {
+    test('分类在、列表空：只重试一次，不判残缺（配置中心形状）', () async {
       var calls = 0;
       final result = await VodHomeStability.instance.load('s1', () async {
         calls++;
         return _home(items: false);
       });
+      // 上游可能只是偶发掐断，值得重放一次。
       expect(calls, 2);
       expect(result.isEmpty, false);
-      expect(VodHomeStability.instance.isDegraded('s1'), isTrue);
+      // 配置中心的首页本来就没有内容，分类就是它的全部入口——
+      // 这里若判残缺，电视上会挂一条红字把用户挡在分类外面。
+      expect(VodHomeStability.instance.isDegraded('s1'), isFalse);
     });
 
-    test('残缺结果不写基线，后续真残缺仍能识别', () async {
+    test('空首页判残缺，且不写基线', () async {
       var calls = 0;
       Future<VodHome> degraded() async {
         calls++;
-        return _home(categories: 1, items: false);
+        return _home(categories: 0, items: false);
       }
 
       await VodHomeStability.instance.load('s2', degraded);
