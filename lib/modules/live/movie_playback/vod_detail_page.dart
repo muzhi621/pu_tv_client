@@ -1,4 +1,6 @@
 import 'dart:async';
+import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:pure_live/exports/exports.dart';
@@ -313,24 +315,51 @@ class _VodDetailPageState extends State<VodDetailPage> {
 
   Widget _buildPoster(VodDetail detail) {
     final width = 240.ts(context);
+    final inline = _inlineImage(detail.pic);
     return ClipRRect(
       borderRadius: BorderRadius.circular(16.sp),
       child: SizedBox(
         width: width,
         height: width * 1.45,
-        child: detail.pic.isEmpty
-            ? Container(color: Colors.black26, child: const Icon(Icons.movie_outlined, size: 48))
-            : CachedNetworkImage(
-                imageUrl: detail.pic,
-                cacheManager: CustomImageCacheManager.instance,
-                memCacheWidth: 480,
-                fit: BoxFit.cover,
-                placeholder: (context, url) => Container(color: Colors.black26),
-                errorWidget: (context, url, error) =>
-                    Container(color: Colors.black26, child: const Icon(Icons.movie_outlined, size: 48)),
-              ),
+        child: inline != null
+            // 网盘配置中心把扫码登录的二维码塞在 vod_pic 里（data:image/base64）。
+            // CachedNetworkImage 只认 http，会把内联图当坏链；这里直接解码内存图，
+            // 并铺白底 + contain —— 二维码不能被裁切、也不能贴在深色背景上。
+            ? Container(
+                color: Colors.white,
+                padding: EdgeInsets.all(10.ts(context)),
+                child: Image.memory(
+                  inline,
+                  fit: BoxFit.contain,
+                  gaplessPlayback: true,
+                  filterQuality: FilterQuality.none,
+                ),
+              )
+            : detail.pic.isEmpty
+                ? Container(color: Colors.black26, child: const Icon(Icons.movie_outlined, size: 48))
+                : CachedNetworkImage(
+                    imageUrl: detail.pic,
+                    cacheManager: CustomImageCacheManager.instance,
+                    memCacheWidth: 480,
+                    fit: BoxFit.cover,
+                    placeholder: (context, url) => Container(color: Colors.black26),
+                    errorWidget: (context, url, error) =>
+                        Container(color: Colors.black26, child: const Icon(Icons.movie_outlined, size: 48)),
+                  ),
       ),
     );
+  }
+
+  /// 把 `data:image/...;base64,xxx` 解成内存图；不是内联图返回 null。
+  static Uint8List? _inlineImage(String pic) {
+    if (!pic.startsWith('data:image')) return null;
+    final comma = pic.indexOf(',');
+    if (comma < 0) return null;
+    try {
+      return base64Decode(pic.substring(comma + 1));
+    } on FormatException {
+      return null;
+    }
   }
 
   Widget _buildMeta(VodDetail detail, TvThemeData tvTheme) {

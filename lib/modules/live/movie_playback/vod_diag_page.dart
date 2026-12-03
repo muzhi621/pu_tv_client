@@ -338,6 +338,135 @@ class _VodDiagPageState extends ConsumerState<VodDiagPage> {
     });
   }
 
+  /// 遍历 home 返回的全部分类，逐类调 categoryContent 并对首条取 detail。
+  ///
+  /// 为什么需要这一步：配置中心的登录入口不在 home、也不认 action('login')，
+  /// 它就是普通分类（quark/uc/baidu…）。一次把每个分类的条目和首条详情
+  /// 摊开，才能看出「扫码登录」这一步到底长什么样、要不要单独调接口。
+  Future<void> _probeCategories() async {
+    final site = _selectedSite;
+    if (site == null) {
+      setState(() => _probeOutput = '先用「从云端选站点」选中「配置中心」站点。');
+      return;
+    }
+    final key = site.key.isEmpty ? site.id : site.key;
+    final jar = _vod.jarFor(site);
+    if (jar == null) {
+      setState(() => _probeOutput = '该站点所属源没有 jar，无法加载配置中心 spider。');
+      return;
+    }
+    await _guard(() async {
+      final lines = <String>['站点：${site.name}（${site.api}）', 'siteKey：$key'];
+      final prepared = await VodSpiderChannel.prepareSite(
+        siteKey: key,
+        jarUrl: jar,
+        api: site.api,
+        ext: site.ext,
+        jarMd5: _vod.spiderMd5For(site) ?? '',
+        force: true,
+      );
+      if (!mounted) return;
+      if (!prepared.ok) {
+        setState(() {
+          _probeOutput = '${lines.join('\n')}\n\n实例化失败：\n${prepared.failure!.summary}';
+        });
+        return;
+      }
+      final home = await VodSpiderChannel.homeContent(siteKey: key, filter: false);
+      if (!mounted) return;
+      final classes = <(String, String)>[];
+      final rawClass = home.jsonObject?['class'];
+      if (rawClass is List) {
+        for (final item in rawClass.whereType<Map>()) {
+          final id = item['type_id']?.toString() ?? '';
+          if (id.isEmpty) continue;
+          classes.add((id, item['type_name']?.toString() ?? id));
+        }
+      }
+      lines.add('home 分类 ${classes.length} 个：'
+          '${classes.map((c) => '${c.$2}(${c.$1})').join('、')}');
+      // 分类为空时下面循环不执行，这里先落一次，避免界面一直停在「执行中」。
+      if (mounted) setState(() => _probeOutput = lines.join('\n\n'));
+      // 只取前 8 个：网盘类都排在前面，全跑会在电视上等太久。
+      for (final category in classes.take(8)) {
+        final (tid, name) = category;
+        final result = await VodSpiderChannel.categoryContent(
+          siteKey: key,
+          tid: tid,
+          filter: false,
+        );
+        final items = result.jsonList();
+        final brief = items
+            .take(4)
+            .map((item) => '${item['vod_name'] ?? '?'}[${item['vod_id'] ?? '?'}]')
+            .join('、');
+        lines.add('分类 $name($tid) → ${items.length} 条：$brief');
+        final firstId = items.isEmpty ? '' : (items.first['vod_id']?.toString() ?? '');
+        if (firstId.isNotEmpty) {
+          final detail = await VodSpiderChannel.detailContent(
+            siteKey: key,
+            ids: <String>[firstId],
+          );
+          lines.add('  └ 详情 $firstId：${_foldImages((detail.value ?? '').trim(), 700)}');
+        }
+        if (!mounted) return;
+        setState(() => _probeOutput = lines.join('\n\n'));
+      }
+    });
+  }
+
+  /// 宿主存储扫描：spider 的 Cookie 最终写在哪。
+  ///
+  /// 加固壳里读不到键名，但 prefs 是明文的——扫描一遍就能看出有没有
+  /// 已登录的 Cookie、存在哪个键，据此决定云端注入写哪。
+  Future<void> _probeStorage() async {
+    await _guard(() async {
+      final scan = await VodSpiderChannel.storageScan();
+      if (!mounted) return;
+      if (!scan.ok) {
+        setState(() => _probeOutput = '存储扫描失败：${scan.failure!.summary}');
+        return;
+      }
+      final lines = <String>['shared_prefs：${scan.prefs.length} 个文件'];
+      for (final file in scan.prefs) {
+        if (file.items.isEmpty) continue;
+        lines.add('■ ${file.name}（${file.bytes} 字节，${file.items.length} 键）');
+        for (final item in file.items.take(40)) {
+          final mark = _looksLikeCredential(item.key) ? '★' : '·';
+          final preview = item.preview.isEmpty ? '' : '「${item.preview}…」';
+          lines.add('  $mark ${item.key} [${item.type}] ${item.length} 字 $preview');
+        }
+        if (file.items.length > 40) {
+          lines.add('  …另有 ${file.items.length - 40} 键未显示');
+        }
+      }
+      lines.add('files 目录：');
+      for (final file in scan.files.take(20)) {
+        lines.add('  ${file.name}${file.bytes >= 0 ? '（${file.bytes} 字节）' : '/'}');
+      }
+      setState(() => _probeOutput = lines.join('\n'));
+    });
+  }
+
+  /// 键名像凭证的（cookie/token/auth/各网盘名）打星标，方便一眼扫到。
+  static bool _looksLikeCredential(String key) {
+    final lower = key.toLowerCase();
+    return const <String>[
+      'cookie', 'token', 'auth', 'login', 'quark', 'uc_', 'baidu',
+      'ali', '115', '189', '123', 'thunder', 'pan', 'session', 'stoken',
+    ].any(lower.contains);
+  }
+
+  /// 折叠 `data:image/...;base64,`：配置中心的二维码就是这种内联图片，
+  /// 几十 KB 铺在屏幕上会把关键文本字段顶出可视区。
+  static String _foldImages(String text, [int limit = 600]) {
+    final folded = text.replaceAllMapped(
+      RegExp(r'data:image/[a-zA-Z0-9.+-]+;base64,[A-Za-z0-9+/=]+'),
+      (match) => '[内联图片 ${match.group(0)!.length} 字符]',
+    );
+    return folded.length > limit ? '${folded.substring(0, limit)}…（共 ${folded.length} 字）' : folded;
+  }
+
   /// 单步探测：把返回原文按 600 字截断（超出部分对判断协议没帮助，
   /// 反而会把前面几步挤到屏幕外），失败原因一并保留。
   Future<void> _probeStep(
@@ -347,12 +476,8 @@ class _VodDiagPageState extends ConsumerState<VodDiagPage> {
   ) async {
     try {
       final result = await call();
-      final value = (result.value ?? '').trim();
-      final shown = value.isEmpty
-          ? '(返回空)'
-          : value.length > 600
-              ? '${value.substring(0, 600)}…（共 ${value.length} 字）'
-              : value;
+      final value = _foldImages((result.value ?? '').trim());
+      final shown = value.isEmpty ? '(返回空)' : value;
       lines.add('$label（${result.elapsedMs} ms）：\n$shown');
     } catch (error) {
       lines.add('$label：异常 $error');
@@ -673,6 +798,18 @@ class _VodDiagPageState extends ConsumerState<VodDiagPage> {
               title: '一键探测配置中心',
               size: TvButtonSize.small,
               onTap: _busy ? null : _probeConfigCenter,
+            ),
+            TvButton(
+              title: '遍历全部分类',
+              size: TvButtonSize.small,
+              isSecondary: true,
+              onTap: _busy || site == null ? null : _probeCategories,
+            ),
+            TvButton(
+              title: '扫描宿主存储',
+              size: TvButtonSize.small,
+              isSecondary: true,
+              onTap: _busy ? null : _probeStorage,
             ),
             TvButton(
               title: '自定义 action',
