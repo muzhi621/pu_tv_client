@@ -21,6 +21,8 @@ class RemoteConfigKeys {
   static const String lastIptvStamp = 'remoteConfigLastIptvStamp';
   /// 云端 sections.iptv.epgUrl（XMLTV 源地址），由 EPG 模块消费。
   static const String epgUrl = 'remoteConfigEpgUrl';
+  /// 云端 sections.pan（网盘凭证整节 JSON），由原生侧写进 jar 的 SharedPreferences。
+  static const String panCredentials = 'remoteConfigPanCredentials';
   /// 首次应用云端壁纸前保存的本地背景配置 JSON，关闭下发时用于还原。
   static const String wallpaperSnapshot = 'remoteConfigWallpaperSnapshot';
 
@@ -81,6 +83,15 @@ class RemoteConfigStore {
 
   static Future<void> setEpgUrl(String value) async {
     await HivePrefUtil.setString(RemoteConfigKeys.epgUrl, value.trim());
+  }
+
+  /// 云端 sections.pan（网盘凭证）：整节存成 JSON，由原生侧写回 jar 的 prefs。
+  /// 诊断页「导出网盘凭证」也读它来判断当前生效的是哪一份。
+  static String get panCredentials =>
+      HivePrefUtil.getString(RemoteConfigKeys.panCredentials)?.trim() ?? '';
+
+  static Future<void> setPanCredentials(String json) async {
+    await HivePrefUtil.setString(RemoteConfigKeys.panCredentials, json.trim());
   }
 
   static RemoteConfigDocument? readDocument() {

@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:pure_live/exports/exports.dart';
 import 'package:pure_live/services/remote_config/remote_config.dart';
 
@@ -51,6 +53,12 @@ class _VodDiagPageState extends ConsumerState<VodDiagPage> {
 
   String _output = '';
   bool _busy = false;
+
+  /// 本次忙碌期间由 [_step] 写入的最后一条进度文案。
+  /// 用来区分「这次操作到底有没有自己的最终输出」：没有的话，
+  /// [_guard] 收尾时要把输出区从进度文案改成「完成」，
+  /// 否则界面会永远停在「遍历分类 8/8…」这样的中间态。
+  String? _busyStep;
 
   @override
   void initState() {
@@ -162,8 +170,14 @@ class _VodDiagPageState extends ConsumerState<VodDiagPage> {
         } else {
           final parts = <String>[];
           if (diag.hostClassesMissing.isNotEmpty) {
+            final guava = diag.hostClassesMissing
+                .where((name) => name.startsWith('com.google.common.'))
+                .toList();
             parts.add('契约类缺失：${diag.hostClassesMissing.join(', ')}\n'
-                'catvod-api.jar 没打进 APK，或被打包器裁掉了。');
+                'catvod-api.jar 没打进 APK，或被打包器裁掉了。'
+                '${guava.isEmpty ? '' : '\n其中 ${guava.join('、')} 是 jar 内 Task 工具的执行依赖，'
+                    '缺了会让所有走异步任务的站点（大多数网盘都属于这类）在播放阶段报 '
+                    'NoClassDefFoundError。'}');
           }
           if (diag.runtimeClassesMissing.isNotEmpty) {
             parts.add('运行时实现类缺失：${diag.runtimeClassesMissing.join(', ')}\n'
@@ -322,15 +336,19 @@ class _VodDiagPageState extends ConsumerState<VodDiagPage> {
       // 依次探测：home 通常列网盘入口，分类和详情可能带登录地址，
       // action 是部分 jar 的 Cookie 写入口。任一失败都要记下来，
       // 「不支持」本身也是判断协议的关键信息。
+      _step('探测 1/4：homeContent(filter=true)…');
       await _probeStep(lines, 'homeContent(filter=true)',
           () => VodSpiderChannel.homeContent(siteKey: key, filter: true));
       if (!mounted) return;
+      _step('探测 2/4：categoryContent(tid=1)…');
       await _probeStep(lines, 'categoryContent(tid=1)',
           () => VodSpiderChannel.categoryContent(siteKey: key, tid: '1'));
       if (!mounted) return;
+      _step('探测 3/4：action(login)…');
       await _probeStep(lines, 'action(login)',
           () => VodSpiderChannel.action(siteKey: key, action: 'login'));
       if (!mounted) return;
+      _step('探测 4/4：action(cookie)…');
       await _probeStep(lines, 'action(cookie)',
           () => VodSpiderChannel.action(siteKey: key, action: 'cookie'));
       if (!mounted) return;
@@ -388,8 +406,10 @@ class _VodDiagPageState extends ConsumerState<VodDiagPage> {
       // 分类为空时下面循环不执行，这里先落一次，避免界面一直停在「执行中」。
       if (mounted) setState(() => _probeOutput = lines.join('\n\n'));
       // 只取前 8 个：网盘类都排在前面，全跑会在电视上等太久。
-      for (final category in classes.take(8)) {
-        final (tid, name) = category;
+      final targets = classes.take(8).toList();
+      for (var i = 0; i < targets.length; i++) {
+        final (tid, name) = targets[i];
+        _step('遍历分类 ${i + 1}/${targets.length}：$name…');
         final result = await VodSpiderChannel.categoryContent(
           siteKey: key,
           tid: tid,
@@ -421,6 +441,7 @@ class _VodDiagPageState extends ConsumerState<VodDiagPage> {
   /// 已登录的 Cookie、存在哪个键，据此决定云端注入写哪。
   Future<void> _probeStorage() async {
     await _guard(() async {
+      _step('扫描 shared_prefs 与 files 目录…');
       final scan = await VodSpiderChannel.storageScan();
       if (!mounted) return;
       if (!scan.ok) {
@@ -445,6 +466,53 @@ class _VodDiagPageState extends ConsumerState<VodDiagPage> {
         lines.add('  ${file.name}${file.bytes >= 0 ? '（${file.bytes} 字节）' : '/'}');
       }
       setState(() => _probeOutput = lines.join('\n'));
+    });
+  }
+
+  /// 导出 jar 里已登录的网盘凭证，生成可直接粘进编辑器「网盘凭证下发」的 JSON。
+  ///
+  /// 为什么需要这一步：jar 的 Cookie 存在它自己的 prefs 里，值是不是标准
+  /// Cookie 头只有看到完整内容才能确认。导出 → 贴到云端 → 以后所有终端
+  /// 都走云端下发，不必再逐台扫码。
+  Future<void> _exportCredentials() async {
+    await _guard(() async {
+      _step('读取 prefs 完整值（含 Cookie）…');
+      final scan = await VodSpiderChannel.storageScan(full: true);
+      if (!scan.ok) {
+        setState(() => _probeOutput = '导出失败：${scan.failure!.summary}');
+        return;
+      }
+      // 只挑凭证类键：线程数 / 端口 / DNS 缓存这些不需要跟着下发。
+      String? pickedFile;
+      List<VodStorageEntry> pickedItems = const <VodStorageEntry>[];
+      for (final file in scan.prefs) {
+        final hits = file.items
+            .where((item) => item.value.isNotEmpty && _looksLikeCredential(item.key))
+            .toList(growable: false);
+        if (hits.isNotEmpty) {
+          pickedFile = file.name;
+          pickedItems = hits;
+          break;
+        }
+      }
+      if (pickedFile == null) {
+        setState(() => _probeOutput = '没有找到凭证类键。先在网盘分类里扫码登录一次再导出。');
+        return;
+      }
+      final fileName = pickedFile;
+      final json = const JsonEncoder.withIndent('  ').convert(<String, dynamic>{
+        'managed': true,
+        'prefsFile': fileName,
+        'entries': pickedItems
+            .map((item) => <String, String>{'key': item.key, 'value': item.value})
+            .toList(growable: false),
+      });
+      await Clipboard.setData(ClipboardData(text: json));
+      setState(() {
+        _probeOutput = '已复制到剪贴板（$fileName，${pickedItems.length} 个凭证键）。\n'
+            '粘到编辑器「网盘凭证下发」的键值对 JSON 里保存，'
+            '之后所有终端都不用再扫码。\n\n$json';
+      });
     });
   }
 
@@ -527,6 +595,7 @@ class _VodDiagPageState extends ConsumerState<VodDiagPage> {
     if (_busy) return;
     setState(() {
       _busy = true;
+      _busyStep = null;
       _output = '执行中…';
     });
     try {
@@ -534,8 +603,29 @@ class _VodDiagPageState extends ConsumerState<VodDiagPage> {
     } catch (error) {
       if (mounted) setState(() => _output = '未捕获异常：$error');
     } finally {
-      if (mounted) setState(() => _busy = false);
+      if (mounted) {
+        setState(() {
+          _busy = false;
+          // 探测类操作的结果只写进 _probeOutput（它自己那一块区域），
+          // 不会覆盖 _output。这里必须兜底：否则底部的「输出」永远停在
+          // 「执行中…」或最后一步进度文案上，用户看到的就是「卡死」。
+          if (_busyStep != null || _output == '执行中…') {
+            _output = '完成。结果见上方对应区域。';
+          }
+          _busyStep = null;
+        });
+      }
     }
+  }
+
+  /// 执行中途刷新「输出」，把「遍历分类 / 探测入口」这类多步操作
+  /// 从「永远显示执行中」变成能看到走到第几步。
+  void _step(String text) {
+    if (!mounted) return;
+    setState(() {
+      _busyStep = text;
+      _output = text;
+    });
   }
 
   /// spider 返回的 json 可能极长，整段塞进界面会撑爆布局，截断到前 1200 字。
@@ -810,6 +900,12 @@ class _VodDiagPageState extends ConsumerState<VodDiagPage> {
               size: TvButtonSize.small,
               isSecondary: true,
               onTap: _busy ? null : _probeStorage,
+            ),
+            TvButton(
+              title: '导出网盘凭证',
+              size: TvButtonSize.small,
+              isSecondary: true,
+              onTap: _busy ? null : _exportCredentials,
             ),
             TvButton(
               title: '自定义 action',

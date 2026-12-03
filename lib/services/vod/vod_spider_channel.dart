@@ -207,8 +207,8 @@ class VodSpiderChannel {
   ///
   /// 加固 jar 的键名静态读不出来，但存储是明文的——这一步是确定「Cookie 存在
   /// 哪个 prefs 键」最快的办法。值只回显前 12 个字符，凭证明文不进日志。
-  static Future<VodStorageScan> storageScan() async {
-    final raw = await _invokeMap('storageScan');
+  static Future<VodStorageScan> storageScan({bool full = false}) async {
+    final raw = await _invokeMap('storageScan', <String, dynamic>{'full': full});
     if (raw == null || raw['ok'] != true) {
       return VodStorageScan(failure: _failureOf(raw));
     }
@@ -224,6 +224,7 @@ class VodSpiderChannel {
                     type: item['type']?.toString() ?? '',
                     length: _asInt(item['length']),
                     preview: item['preview']?.toString() ?? '',
+                    value: item['value']?.toString() ?? '',
                   ),
                 )
                 .toList(growable: false),
@@ -240,6 +241,33 @@ class VodSpiderChannel {
         )
         .toList(growable: false);
     return VodStorageScan(prefs: prefs, files: files);
+  }
+
+  /// 把云端下发的网盘凭证写回 jar 的 SharedPreferences。
+  ///
+  /// jar 的登录态存在它自己命名的 prefs 文件里（实测 `NewWxovFw_preferences.xml`
+  /// 的 `wx_quark_cookie`），既不读 `ext` 也不写 WebView CookieStore。宿主与 jar
+  /// 同进程同 UID，用同名 SharedPreferences 打开就是同一个实例，写完 jar 下一次
+  /// 读取即可见 —— 所以「云端配一次、终端不用扫码」只需要这一步。
+  ///
+  /// 调用点固定在 `prepareSite` 之前：jar 可能在 init 时把 Cookie 抄进内存字段。
+  static Future<VodPrefsWrite> applyPrefs({
+    required String prefsFile,
+    required List<VodPrefsEntry> entries,
+  }) async {
+    if (prefsFile.trim().isEmpty || entries.isEmpty) {
+      return const VodPrefsWrite(written: 0);
+    }
+    final raw = await _invokeMap('applyPrefs', <String, dynamic>{
+      'prefsFile': prefsFile.trim(),
+      'entries': entries
+          .map((entry) => <String, String>{'key': entry.key, 'value': entry.value})
+          .toList(growable: false),
+    });
+    if (raw == null || raw['ok'] != true) {
+      return VodPrefsWrite(written: 0, failure: _failureOf(raw));
+    }
+    return VodPrefsWrite(written: _asInt(raw['written']));
   }
 
   /// 释放实例。不传 `siteKey` 表示全量释放（切源、退出影音板块时用）。
@@ -349,6 +377,24 @@ class VodSpiderChannel {
   }
 }
 
+/// 待写入 jar prefs 的一个键值对（来自云端 `sections.pan.entries`）。
+class VodPrefsEntry {
+  const VodPrefsEntry({required this.key, required this.value});
+
+  final String key;
+  final String value;
+}
+
+/// 网盘凭证写入结果。`written` 是真正落盘的键数（非法键会被原生侧跳过）。
+class VodPrefsWrite {
+  const VodPrefsWrite({required this.written, this.failure});
+
+  final int written;
+  final VodSpiderFailure? failure;
+
+  bool get ok => failure == null;
+}
+
 class VodSpiderFailure {
   const VodSpiderFailure({
     required this.code,
@@ -412,6 +458,7 @@ class VodStorageEntry {
     required this.type,
     required this.length,
     required this.preview,
+    this.value = '',
   });
 
   final String key;
@@ -420,6 +467,10 @@ class VodStorageEntry {
 
   /// 值的**前 12 个字符**，用于认出是 Cookie 又不泄露全值。
   final String preview;
+
+  /// 完整值。只有导出模式（`storageScan(full: true)`）才有内容，
+  /// 常规扫描留空——凭证不该出现在日常日志与截图里。
+  final String value;
 }
 
 class VodCachedJar {

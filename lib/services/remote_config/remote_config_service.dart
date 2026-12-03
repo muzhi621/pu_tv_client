@@ -12,6 +12,7 @@ import 'package:pure_live/modules/live/iptv/services/iptv_import_manager.dart';
 import 'package:pure_live/services/settings/settings.dart';
 import 'package:pure_live/services/vod/vod_config.dart';
 import 'package:pure_live/services/vod/vod_jar_warmer.dart';
+import 'package:pure_live/services/vod/vod_spider_channel.dart';
 import 'package:pure_live/services/vod/tvbox_config_loader.dart';
 import 'remote_config_model.dart';
 import 'remote_config_store.dart';
@@ -295,6 +296,15 @@ class RemoteConfigService {
       debugPrint('[RemoteConfig] IPTV 请求头下发失败（沿用本地值）: $error');
     }
 
+    // 网盘凭证（sections.pan）：jar 的登录态只认自己的 prefs，云端下发后由
+    // 原生侧写回同名文件，终端因此不必逐台扫码。单独 try：写失败只影响网盘
+    // 站点，绝不能阻断启动。
+    try {
+      await _applyPanCredentials(document);
+    } catch (error) {
+      debugPrint('[RemoteConfig] 网盘凭证下发失败（沿用上次已写入的凭证）: $error');
+    }
+
     // TVBox 直连源：同步套用上次成功缓存，网络刷新放后台。
     // 失败时 _resolvedVod 保持云端 sites，绝不阻断首帧。
     try {
@@ -483,6 +493,53 @@ class RemoteConfigService {
     final cookie = read('cookie');
     if (cookie.isNotEmpty && current.customIptvCookie != cookie) {
       iptv.setCustomIptvCookie(cookie);
+    }
+  }
+
+  /// sections.pan → jar 的 SharedPreferences。
+  ///
+  /// 加固 jar 把各网盘登录态存在自己命名的 prefs 文件里（实测
+  /// `NewWxovFw_preferences.xml` 的 `wx_quark_cookie`），既不读 `ext`、也不写
+  /// WebView CookieStore。云端只负责「存什么」，写到哪个文件、哪些键由配置
+  /// 决定，换一个 jar 只改配置、不用发版。
+  ///
+  /// 关闭 managed 时**不清理**已经写入的凭证：直接抹掉会让正在用的账号突然
+  /// 掉线，而关掉下发通常只是「先别覆盖」。
+  static Future<void> _applyPanCredentials(RemoteConfigDocument document) async {
+    if (!VodSpiderChannel.isSupported) return;
+    final pan = document.section('pan');
+    if (!rcBool(pan['managed'], false)) return;
+
+    final prefsFile = (pan['prefsFile'] ?? '').toString().trim();
+    final entries = <VodPrefsEntry>[];
+    final rawEntries = pan['entries'];
+    if (rawEntries is List) {
+      for (final item in rawEntries) {
+        if (item is! Map) continue;
+        final key = (item['key'] ?? '').toString().trim();
+        if (key.isEmpty) continue;
+        entries.add(VodPrefsEntry(key: key, value: (item['value'] ?? '').toString()));
+      }
+    }
+    if (prefsFile.isEmpty || entries.isEmpty) return;
+
+    // 先落本地：即使这次写 prefs 失败，下次启动也能拿这份配置重试。
+    await RemoteConfigStore.setPanCredentials(jsonEncode(<String, dynamic>{
+      'managed': true,
+      'prefsFile': prefsFile,
+      'entries': entries
+          .map((entry) => <String, String>{'key': entry.key, 'value': entry.value})
+          .toList(growable: false),
+    }));
+
+    final result = await VodSpiderChannel.applyPrefs(
+      prefsFile: prefsFile,
+      entries: entries,
+    );
+    if (!result.ok) {
+      debugPrint('[RemoteConfig] 网盘凭证写入 $prefsFile 失败: ${result.failure?.summary}');
+    } else {
+      debugPrint('[RemoteConfig] 网盘凭证已写入 $prefsFile（${result.written} 个键）');
     }
   }
 

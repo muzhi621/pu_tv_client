@@ -78,6 +78,18 @@ internal class VodSpiderBridge(
         /** 存储扫描时每个值最多回显多少字符（够认出是 Cookie，又不至于泄露全值）。 */
         private const val STORAGE_PREVIEW_CHARS = 12
 
+        /**
+         * 云端下发的网盘凭证：写回 jar 的 SharedPreferences 时的白名单。
+         *
+         * 文件名与键名都来自云端配置，直接拼进 `getSharedPreferences` 等于把
+         * 任意文件写入权交给配置作者，所以两边都按字符集卡死。
+         */
+        private val PREFS_FILE_RE = Regex("^[A-Za-z0-9_.-]{1,60}\\.xml$")
+        private val PREFS_KEY_RE = Regex("^[A-Za-z0-9_.-]{1,80}$")
+        private const val MAX_PREFS_VALUE_CHARS = 8192
+        /** Cookie 里的 CRLF 回填到 HTTP 头就是注入面，统一清掉。 */
+        private val CONTROL_CHARS_RE = Regex("[\\x00-\\x1f\\x7f]")
+
         /** dex 字符串池里的 spider 类描述符：`Lcom/github/catvod/spider/Xxx;`。 */
         private val DEX_CLASS_RE = Regex("Lcom/github/catvod/spider/([A-Za-z0-9_$]{1,80});")
 
@@ -258,6 +270,7 @@ internal class VodSpiderBridge(
             "invoke" -> ::handleInvoke
             "releaseSite" -> ::handleReleaseSite
             "storageScan" -> ::handleStorageScan
+            "applyPrefs" -> ::handleApplyPrefs
             "clearCache" -> ::handleClearCache
             else -> {
                 result.notImplemented()
@@ -638,6 +651,9 @@ internal class VodSpiderBridge(
      * 判断「有没有登录」「存在哪个键」只需要形状，取全值留给后续的加密上报。
      */
     private fun handleStorageScan(call: MethodCall): Map<String, Any?> {
+        // 导出模式：连同完整值一起返回，供诊断页生成「云端下发用的 JSON」。
+        // 只在用户主动点「导出网盘凭证」时开启；默认仍只回前 12 字符。
+        val full = call.argument<Boolean>("full") == true
         val prefs = mutableListOf<Map<String, Any?>>()
         val prefsDir = File(context.applicationInfo.dataDir, "shared_prefs")
         prefsDir.listFiles()?.sortedBy { it.name }?.forEach { file ->
@@ -654,6 +670,7 @@ internal class VodSpiderBridge(
                     "type" to (entry.value?.javaClass?.simpleName ?: "null"),
                     "length" to text.length,
                     "preview" to text.take(STORAGE_PREVIEW_CHARS),
+                    "value" to if (full) text.take(MAX_PREFS_VALUE_CHARS) else "",
                 )
             }.orEmpty()
             prefs.add(
@@ -671,6 +688,60 @@ internal class VodSpiderBridge(
             }
             .orEmpty()
         return mapOf("ok" to true, "prefs" to prefs, "files" to files)
+    }
+
+    /**
+     * 云端下发的网盘凭证 → jar 的 SharedPreferences。
+     *
+     * 加固 jar 的登录态存在自己命名的 prefs 文件里（实测 `NewWxovFw_preferences.xml`
+     * 的 `wx_quark_cookie`），既不读 `ext` 也不写 WebView CookieStore，所以
+     * 「云端配一次、终端不用扫码」的唯一落点就是这里。
+     *
+     * 宿主与 jar 同进程、同 UID，用**相同 name** 打开 SharedPreferences 会命中
+     * 同一个 SharedPreferencesImpl，写完 jar 下一次读取就是新值——不用重启 app，
+     * 也不用重新扫码。调用时机固定在 prepareSite 之前：jar 可能在 init 时
+     * 就把 Cookie 抄进内存字段，事后再写就赶不上。
+     */
+    private fun handleApplyPrefs(call: MethodCall): Map<String, Any?> {
+        val prefsFile = call.argument<String>("prefsFile")?.trim().orEmpty()
+        if (!PREFS_FILE_RE.matches(prefsFile)) {
+            return mapOf(
+                "ok" to false,
+                "code" to "bad_prefs_file",
+                "message" to "prefs 文件名不合法：$prefsFile",
+                "hint" to "只允许字母数字与 _ . -，且必须以 .xml 结尾",
+            )
+        }
+        val entries = call.argument<List<*>>("entries").orEmpty()
+        // 用 applicationContext：与 jar 拿到的 Context 是同一个 ContextImpl，
+        // 才能命中同一个 prefs 实例缓存。
+        val app = context.applicationContext ?: context
+        val prefs = app.getSharedPreferences(prefsFile.removeSuffix(".xml"), Context.MODE_PRIVATE)
+        val editor = prefs.edit()
+        var written = 0
+        for (raw in entries) {
+            val item = raw as? Map<*, *> ?: continue
+            val key = item["key"]?.toString()?.trim().orEmpty()
+            if (!PREFS_KEY_RE.matches(key)) continue
+            val value = item["value"]?.toString().orEmpty().replace(CONTROL_CHARS_RE, "")
+            if (value.length > MAX_PREFS_VALUE_CHARS) continue
+            editor.putString(key, value)
+            written++
+        }
+        if (written == 0) {
+            return mapOf("ok" to true, "written" to 0)
+        }
+        // commit 而不是 apply：紧接着就要 prepareSite，必须确保已经落盘。
+        val committed = editor.commit()
+        if (!committed) {
+            return mapOf(
+                "ok" to false,
+                "code" to "prefs_commit_failed",
+                "message" to "写入 $prefsFile 失败",
+            )
+        }
+        Log.i(TAG, "applyPrefs: 已写入 $written 个键到 $prefsFile")
+        return mapOf("ok" to true, "written" to written)
     }
 
     private fun handleClearCache(call: MethodCall): Map<String, Any?> {
