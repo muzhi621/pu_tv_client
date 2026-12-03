@@ -1,6 +1,20 @@
 import 'package:pure_live/exports/exports.dart';
 import 'package:pure_live/modules/live/iptv/data/database.dart';
 
+/// 部分订阅把地址写成 `http://127.0.0.1:1/proxy?yds=xxx&url=<真实地址>`：
+/// 那是给某个盒子上的本地代理用的占位写法，普通设备连 127.0.0.1 必然失败。
+/// 只在播放映射这一层解包，不改数据库里的原始行，源站哪天修好了也不受影响。
+String iptvPlayableUrl(String raw) {
+  final text = raw.trim();
+  final uri = Uri.tryParse(text);
+  if (uri == null) return text;
+  final host = uri.host.toLowerCase();
+  if (host != '127.0.0.1' && host != 'localhost' && host != '::1') return text;
+  // Uri.queryParameters 已经做过 percent-decoding，不需要再 decode 一次。
+  final inner = uri.queryParameters['url']?.trim() ?? '';
+  return inner.startsWith('http://') || inner.startsWith('https://') ? inner : text;
+}
+
 class IptvSite implements LiveSite, LiveSiteRecordRoomResolver {
   @override
   String id = Sites.iptvSite;
@@ -120,8 +134,8 @@ class IptvSite implements LiveSite, LiveSiteRecordRoomResolver {
     status: true,
     liveStatus: LiveStatus.live,
     platform: Sites.iptvSite,
-    link: ch.streamUrl,
-    data: ch.streamUrl,
+    link: iptvPlayableUrl(ch.streamUrl),
+    data: iptvPlayableUrl(ch.streamUrl),
     catchUpMode: ch.catchupMode,
     catchUpSource: ch.catchupSource,
     catchUpDays: ch.catchupDays,
@@ -191,8 +205,8 @@ class IptvSite implements LiveSite, LiveSiteRecordRoomResolver {
       status: true,
       liveStatus: LiveStatus.live,
       platform: Sites.iptvSite,
-      link: channel.streamUrl,
-      data: channel.streamUrl,
+      link: iptvPlayableUrl(channel.streamUrl),
+      data: iptvPlayableUrl(channel.streamUrl),
       catchUpMode: channel.catchupMode,
       catchUpSource: channel.catchupSource,
       catchUpDays: channel.catchupDays,
@@ -229,8 +243,8 @@ class IptvSite implements LiveSite, LiveSiteRecordRoomResolver {
           status: true,
           liveStatus: LiveStatus.live,
           platform: Sites.iptvSite,
-          link: ch.streamUrl,
-          data: ch.streamUrl,
+          link: iptvPlayableUrl(ch.streamUrl),
+          data: iptvPlayableUrl(ch.streamUrl),
           catchUpMode: ch.catchupMode,
           catchUpSource: ch.catchupSource,
           catchUpDays: ch.catchupDays,
@@ -323,8 +337,8 @@ class IptvSite implements LiveSite, LiveSiteRecordRoomResolver {
         status: true,
         liveStatus: LiveStatus.live,
         platform: Sites.iptvSite,
-        link: ch.streamUrl,
-        data: ch.streamUrl,
+        link: iptvPlayableUrl(ch.streamUrl),
+        data: iptvPlayableUrl(ch.streamUrl),
         catchUpMode: ch.catchupMode,
         catchUpSource: ch.catchupSource,
         catchUpDays: ch.catchupDays,

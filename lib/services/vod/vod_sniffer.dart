@@ -121,7 +121,10 @@ class VodSniffer {
     return result;
   }
 
-  /// 从正文里挑一个流地址。
+  /// 从正文里挑一个流地址。jx 解析接口也复用它——返回既可能是 HTML 页面，
+  /// 也可能是 `{"url":"..."}`，两条路都在这里收敛。
+  static String? extract(String raw) => _extract(raw);
+
   static String? _extract(String raw) {
     // JSON 里的转义：播放器页面常把地址写成 "https:\/\/host\/a.m3u8"，
     // 不还原的话正则匹配不到。

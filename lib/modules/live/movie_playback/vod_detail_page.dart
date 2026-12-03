@@ -5,6 +5,7 @@ import 'package:pure_live/exports/exports.dart';
 import 'package:pure_live/modules/live/movie_playback/vod_play_launcher.dart';
 import 'package:pure_live/services/remote_config/remote_config.dart';
 import 'package:pure_live/services/vod/vod_detail_cache.dart';
+import 'package:pure_live/services/vod/vod_parse_service.dart';
 import 'package:pure_live/services/vod/vod_sniffer.dart';
 
 /// 单个影视条目的详情与选集。
@@ -104,34 +105,54 @@ class _VodDetailPageState extends State<VodDetailPage> {
         id: episode.url,
       );
       if (!mounted) return;
-      if (resolved.url.isEmpty) {
-        // 把 spider 的原始返回带出来：电视上没有 adb，用户拍一张屏
-        // 就能看出是 jar 返回空、字段错位还是指令未实现。
-        final raw = resolved.raw.trim();
-        final preview = raw.length > 300 ? '${raw.substring(0, 300)}…' : raw;
-        ToastUtil.show(preview.isEmpty
-            ? i18n('vod_play_url_empty')
-            : '${i18n('vod_play_url_empty')}：$preview');
-        return;
-      }
-
       var url = resolved.url;
       var headers = resolved.header;
+      final parses = widget.engine.config.parses;
 
-      if (resolved.parse != 0) {
-        // `parse != 0` 表示返回的不是直链，而是**网页**（1=嗅探类、
-        // 2=解析器接口），真正的流地址要从页面里嗅探出来。
-        // 之前这里只弹一句提示就把网页地址丢给播放器——播放器拿到 HTML 必然
-        // 失败，这类站点等于 100% 播不了。现在先嗅探，拿到真地址再播。
-        final sniffed = await VodSniffer.sniff(resolved.url, headers: resolved.header);
+      if (url.isEmpty) {
+        // spider 没给地址时网盘站常把分享链接放在选集 id 里，配置里的 jx
+        // 接口还能救一次；没有解析接口才把原始返回亮给用户。
+        final parsed = await VodParseService.resolve(
+          episode.url,
+          parses: parses,
+          headers: resolved.header,
+        );
         if (!mounted) return;
-        if (sniffed != null && sniffed.url.isNotEmpty) {
-          url = sniffed.url;
-          headers = sniffed.headers;
+        if (parsed != null) {
+          url = parsed.url;
+          headers = parsed.headers;
         } else {
-          // 嗅探不到（页面靠 JS 运行时才拼地址，或网络不通）。仍然交给播放器
-          // 试一次：不少站点标 1 但地址本身是能直连的，直接拦下反而更差。
-          ToastUtil.show(i18n('vod_play_needs_parser'));
+          // 返回在前、id 在后且已截断，拍一张屏就能看到 jar 的真实错误。
+          final raw = resolved.raw.trim();
+          final preview = raw.length > 300 ? '${raw.substring(0, 300)}…' : raw;
+          ToastUtil.show(preview.isEmpty
+              ? i18n('vod_play_url_empty')
+              : '${i18n('vod_play_url_empty')}：$preview');
+          return;
+        }
+      } else if (resolved.parse != 0) {
+        // `parse != 0` 表示返回的不是直链，先走配置里的 jx 解析接口。
+        // 接口没有或不命中再退回页面嗅探——嗅探只能救正文里明文出现的
+        // 流地址，网盘分享页靠 JS 拼地址，那部分只能靠 jx。
+        final parsed = await VodParseService.resolve(
+          url,
+          parses: parses,
+          headers: resolved.header,
+        );
+        if (!mounted) return;
+        if (parsed != null) {
+          url = parsed.url;
+          headers = parsed.headers;
+        } else {
+          final sniffed = await VodSniffer.sniff(url, headers: resolved.header);
+          if (!mounted) return;
+          if (sniffed != null && sniffed.url.isNotEmpty) {
+            url = sniffed.url;
+            headers = sniffed.headers;
+          } else {
+            // 两者都拿不到仍交给播放器试一次：不少站点标 1 但地址能直连。
+            ToastUtil.show(i18n('vod_play_needs_parser'));
+          }
         }
       }
 
