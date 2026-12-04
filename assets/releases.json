@@ -9,7 +9,7 @@
       "avatar": "https://avatars.githubusercontent.com/in/15368?v=4",
       "profile": "https://github.com/apps/github-actions"
     },
-    "changelog": "📦 SUTV v3.0.69\n本次更新内容：\n-云端新增「网盘配置」：夸克 / 115 / 百度直接扫码登录，Cookie 加密存云端，编辑器一次配置、所有终端免扫码\n-网盘账号可被套餐与单终端引用，换 Cookie 不用再改设备文档，也不用重新发版\n-支持同时下发多个网盘的凭证（夸克与百度各自写入自己的 prefs 文件）\n-Cookie 失效时可在编辑器中一键校验，重新扫码即可\n📺 版本说明：\n• 每次发版同步发布 Impeller 与兼容版两个包（各含 arm64-v8a / armeabi-v7a），共 4 个 APK\n• 兼容版沿用 `-skia` 文件名，但不再用已废弃、会黑屏的旧 Skia 渲染器；两版都走引擎自动选择后端，Vulkan 异常时自动降级 GLES\n• **armeabi-v7a：32 位电视盒子（老盒子居多）用这个**\n• **arm64-v8a：64 位设备必须用这个**——手机、近几年的新盒子、NVIDIA Shield 等。装错架构会在启动瞬间闪退且没有任何日志\n• 不确定设备架构：`adb shell getprop ro.product.cpu.abilist`，列出 `arm64-v8a` 就必须装 arm64 包\n• 不再发布 x86_64（只用于模拟器）\n\n本软件为开源项目,无广告，无病毒，若安装时出现病毒误报，可自行斟酌。",
+    "changelog": "📦 SUTV v3.0.69\n本次更新内容：\n-影音诊断「扫描宿主存储」不再把关键值截半：网盘登录标记（pan_credential_*）这类非凭据键现在完整显示，之前一律只露 12 字，而它恰恰是排查「云端配了、终端说没配置」时最需要看的那一行\n-诊断列表把网盘凭证类键排到最前，prefs 里几十条线程数、端口配置不会再把它挤到看不见的位置\n-键名还没在真机确认过的网盘（如 UC），编辑器会明确标注「云端测试通过 ≠ 终端可用」，并在手填教程里指向「导出网盘凭证」\n📺 版本说明：\n• 每次发版同步发布 Impeller 与兼容版两个包（各含 arm64-v8a / armeabi-v7a），共 4 个 APK\n• 兼容版沿用 `-skia` 文件名，但不再用已废弃、会黑屏的旧 Skia 渲染器；两版都走引擎自动选择后端，Vulkan 异常时自动降级 GLES\n• **armeabi-v7a：32 位电视盒子（老盒子居多）用这个**\n• **arm64-v8a：64 位设备必须用这个**——手机、近几年的新盒子、NVIDIA Shield 等。装错架构会在启动瞬间闪退且没有任何日志\n• 不确定设备架构：`adb shell getprop ro.product.cpu.abilist`，列出 `arm64-v8a` 就必须装 arm64 包\n• 不再发布 x86_64（只用于模拟器）\n\n本软件为开源项目,无广告，无病毒，若安装时出现病毒误报，可自行斟酌。",
     "files": [
       {
         "name": "SUTV-arm64-v8a-impeller",
@@ -47,7 +47,7 @@
       "avatar": "https://avatars.githubusercontent.com/in/15368?v=4",
       "profile": "https://github.com/apps/github-actions"
     },
-    "changelog": "📦 SUTV v3.0.68\n本次更新内容：\n-云端新增「网盘配置」：夸克 / 115 / 百度直接扫码登录，Cookie 加密存云端，编辑器一次配置、所有终端免扫码\n-网盘账号可被套餐与单终端引用，换 Cookie 不用再改设备文档，也不用重新发版\n-支持同时下发多个网盘的凭证（夸克与百度各自写入自己的 prefs 文件）\n-Cookie 失效时可在编辑器中一键校验，重新扫码即可\n📺 版本说明：\n• 每次发版同步发布 Impeller 与兼容版两个包（各含 arm64-v8a / armeabi-v7a），共 4 个 APK\n• 兼容版沿用 `-skia` 文件名，但不再用已废弃、会黑屏的旧 Skia 渲染器；两版都走引擎自动选择后端，Vulkan 异常时自动降级 GLES\n• **armeabi-v7a：32 位电视盒子（老盒子居多）用这个**\n• **arm64-v8a：64 位设备必须用这个**——手机、近几年的新盒子、NVIDIA Shield 等。装错架构会在启动瞬间闪退且没有任何日志\n• 不确定设备架构：`adb shell getprop ro.product.cpu.abilist`，列出 `arm64-v8a` 就必须装 arm64 包\n• 不再发布 x86_64（只用于模拟器）\n\n本软件为开源项目,无广告，无病毒，若安装时出现病毒误报，可自行斟酌。",
+    "changelog": "📦 SUTV v3.0.69\n本次更新内容：\n-影音诊断「扫描宿主存储」不再把关键值截半：网盘登录标记（pan_credential_*）这类非凭据键现在完整显示，之前一律只露 12 字，而它恰恰是排查「云端配了、终端说没配置」时最需要看的那一行\n-诊断列表把网盘凭证类键排到最前，prefs 里几十条线程数、端口配置不会再把它挤到看不见的位置\n-键名还没在真机确认过的网盘（如 UC），编辑器会明确标注「云端测试通过 ≠ 终端可用」，并在手填教程里指向「导出网盘凭证」\n📺 版本说明：\n• 每次发版同步发布 Impeller 与兼容版两个包（各含 arm64-v8a / armeabi-v7a），共 4 个 APK\n• 兼容版沿用 `-skia` 文件名，但不再用已废弃、会黑屏的旧 Skia 渲染器；两版都走引擎自动选择后端，Vulkan 异常时自动降级 GLES\n• **armeabi-v7a：32 位电视盒子（老盒子居多）用这个**\n• **arm64-v8a：64 位设备必须用这个**——手机、近几年的新盒子、NVIDIA Shield 等。装错架构会在启动瞬间闪退且没有任何日志\n• 不确定设备架构：`adb shell getprop ro.product.cpu.abilist`，列出 `arm64-v8a` 就必须装 arm64 包\n• 不再发布 x86_64（只用于模拟器）\n\n本软件为开源项目,无广告，无病毒，若安装时出现病毒误报，可自行斟酌。",
     "files": [
       {
         "name": "SUTV-arm64-v8a-impeller",
