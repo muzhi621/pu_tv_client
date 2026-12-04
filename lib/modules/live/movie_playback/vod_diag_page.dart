@@ -452,7 +452,13 @@ class _VodDiagPageState extends ConsumerState<VodDiagPage> {
       for (final file in scan.prefs) {
         if (file.items.isEmpty) continue;
         lines.add('■ ${file.name}（${file.bytes} 字节，${file.items.length} 键）');
-        for (final item in file.items.take(40)) {
+        // 凭证/网盘类键排前面：prefs 里往往几十条线程数、端口这类配置，
+        // 按原顺序截断会把真正要找的 wx_*_cookie / pan_credential_* 挤到看不见。
+        final ordered = <VodStorageEntry>[
+          ...file.items.where((item) => _looksLikeCredential(item.key)),
+          ...file.items.where((item) => !_looksLikeCredential(item.key)),
+        ];
+        for (final item in ordered.take(60)) {
           final mark = _looksLikeCredential(item.key) ? '★' : '·';
           // 凭证类仍只露前 12 字（要补省略号）；普通标记现在给全值，
           // 再补省略号反而会让人以为「还剩半截没看到」。
@@ -463,8 +469,8 @@ class _VodDiagPageState extends ConsumerState<VodDiagPage> {
                   : '「${item.preview}」';
           lines.add('  $mark ${item.key} [${item.type}] ${item.length} 字 $preview');
         }
-        if (file.items.length > 40) {
-          lines.add('  …另有 ${file.items.length - 40} 键未显示');
+        if (ordered.length > 60) {
+          lines.add('  …另有 ${ordered.length - 60} 键未显示');
         }
       }
       lines.add('files 目录：');
