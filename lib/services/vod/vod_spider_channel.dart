@@ -224,6 +224,9 @@ class VodSpiderChannel {
                     type: item['type']?.toString() ?? '',
                     length: _asInt(item['length']),
                     preview: item['preview']?.toString() ?? '',
+                    // 老版本不返回该字段：按「以前一律截 12 字」兼容成 true，
+                    // 免得升级后旧壳的数据被当成完整值展示。
+                    truncated: item['truncated'] != false,
                     value: item['value']?.toString() ?? '',
                   ),
                 )
@@ -492,6 +495,7 @@ class VodStorageEntry {
     required this.type,
     required this.length,
     required this.preview,
+    this.truncated = true,
     this.value = '',
   });
 
@@ -499,8 +503,13 @@ class VodStorageEntry {
   final String type;
   final int length;
 
-  /// 值的**前 12 个字符**，用于认出是 Cookie 又不泄露全值。
+  /// 值得回显的部分：凭证类只有**前 12 个字符**（认出是 Cookie 就够），
+  /// 普通状态标记给完整值（`pan_credential_*` 这种 15 字标记被截一半，
+  /// 就没法判断 jar 认哪个网盘已登录）。
   final String preview;
+
+  /// `preview` 是否被截断。false 时界面不该补省略号——补了会让人以为还有内容。
+  final bool truncated;
 
   /// 完整值。只有导出模式（`storageScan(full: true)`）才有内容，
   /// 常规扫描留空——凭证不该出现在日常日志与截图里。

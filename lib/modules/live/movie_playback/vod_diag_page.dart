@@ -454,7 +454,13 @@ class _VodDiagPageState extends ConsumerState<VodDiagPage> {
         lines.add('■ ${file.name}（${file.bytes} 字节，${file.items.length} 键）');
         for (final item in file.items.take(40)) {
           final mark = _looksLikeCredential(item.key) ? '★' : '·';
-          final preview = item.preview.isEmpty ? '' : '「${item.preview}…」';
+          // 凭证类仍只露前 12 字（要补省略号）；普通标记现在给全值，
+          // 再补省略号反而会让人以为「还剩半截没看到」。
+          final preview = item.preview.isEmpty
+              ? ''
+              : item.truncated
+                  ? '「${item.preview}…」'
+                  : '「${item.preview}」';
           lines.add('  $mark ${item.key} [${item.type}] ${item.length} 字 $preview');
         }
         if (file.items.length > 40) {

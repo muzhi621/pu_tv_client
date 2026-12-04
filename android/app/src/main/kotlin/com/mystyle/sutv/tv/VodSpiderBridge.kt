@@ -75,8 +75,49 @@ internal class VodSpiderBridge(
         private const val JAR_DIR = "vod_spider"
         private const val DEX_DIR = "vod_spider_dex"
 
-        /** 存储扫描时每个值最多回显多少字符（够认出是 Cookie，又不至于泄露全值）。 */
+        /** 存储扫描时凭证类值最多回显多少字符（够认出是 Cookie，又不至于泄露全值）。 */
         private const val STORAGE_PREVIEW_CHARS = 12
+
+        /**
+         * 非凭证键的回显上限。
+         *
+         * 12 字对 `wx_quark_cookie` 这种够用（认出是 Cookie 就行），但对
+         * `pan_credential_quark`（15 字）这类状态标记就刚好被截掉尾巴——
+         * 而这个值恰恰是判断「jar 认哪个网盘已登录」的唯一线索，
+         * 截了就只能靠猜。标记不含凭据，整条给出来没有风险。
+         */
+        private const val STORAGE_PREVIEW_PLAIN_CHARS = 200
+
+        /** 键名里出现这些词就按凭据处理：一律只露前 12 字。 */
+        private val SENSITIVE_KEY_TOKENS = listOf(
+            "cookie", "token", "session", "stoken", "passwd", "password",
+            "secret", "pus", "bduss", "credential_value", "apikey", "api_key",
+        )
+
+        /**
+         * 值长得像 Cookie/票据的特征。
+         *
+         * 有些键名完全中性（`wx_quark_ck`），值却是 `__pus=…` 真凭据；
+         * 只按键名分级会把它整串打出来，所以值侧再兜一道。
+         */
+        private val SENSITIVE_VALUE_RE = Regex(
+            "__pus|__puus|BDUSS|STOKEN|ctoken=|[A-Za-z0-9_]+=[A-Za-z0-9%+/_=-]{16,}",
+        )
+
+        /**
+         * 值回显：凭据只露前 12 字，普通标记给全（最多 200 字）。
+         *
+         * 判断顺序是先「键名敏感」再「值像凭据」——两者任一命中即截断，
+         * 宁可少显示，也不让 `wx_quark_ck` 这种中性键名把 `__pus=` 漏出来。
+         */
+        private fun previewOf(key: String, value: String): String {
+            if (value.isEmpty()) return ""
+            val lowerKey = key.lowercase()
+            val sensitive = SENSITIVE_KEY_TOKENS.any { lowerKey.contains(it) }
+                || SENSITIVE_VALUE_RE.containsMatchIn(value)
+            val limit = if (sensitive) STORAGE_PREVIEW_CHARS else STORAGE_PREVIEW_PLAIN_CHARS
+            return value.take(limit)
+        }
 
         /**
          * 云端下发的网盘凭证：写回 jar 的 SharedPreferences 时的白名单。
@@ -665,11 +706,14 @@ internal class VodSpiderBridge(
             }.getOrNull()
             val items = all?.entries?.sortedBy { it.key }?.map { entry ->
                 val text = entry.value?.toString().orEmpty()
+                val preview = previewOf(entry.key, text)
                 mapOf(
                     "key" to entry.key,
                     "type" to (entry.value?.javaClass?.simpleName ?: "null"),
                     "length" to text.length,
-                    "preview" to text.take(STORAGE_PREVIEW_CHARS),
+                    "preview" to preview,
+                    // Dart 侧据此决定要不要补省略号：短值现在能整条给全。
+                    "truncated" to (preview.length < text.length),
                     "value" to if (full) text.take(MAX_PREFS_VALUE_CHARS) else "",
                 )
             }.orEmpty()
