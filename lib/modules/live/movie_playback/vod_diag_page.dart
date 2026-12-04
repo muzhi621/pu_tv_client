@@ -51,6 +51,10 @@ class _VodDiagPageState extends ConsumerState<VodDiagPage> {
   VodSitePreparation? _preparation;
   VodSpiderCall? _callResult;
 
+  /// 上次崩溃的取证。扫码登录那类「点一下就退回桌面」的问题，系统日志在
+  /// 电视上拿不到，只能靠原生侧常驻的这份记录。
+  VodCrashReport? _crash;
+
   String _output = '';
   bool _busy = false;
 
@@ -66,7 +70,16 @@ class _VodDiagPageState extends ConsumerState<VodDiagPage> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _loadCloudConfig();
       _runDiagnostics();
+      _loadCrashReport();
     });
+  }
+
+  /// 读崩溃取证（不弹任何提示：没有崩溃就是空段）。
+  Future<void> _loadCrashReport() async {
+    if (!VodSpiderChannel.isSupported) return;
+    final report = await VodSpiderChannel.crashLog();
+    if (!mounted) return;
+    setState(() => _crash = report);
   }
 
   // --------------------------------------------------------------- 操作
@@ -710,6 +723,8 @@ class _VodDiagPageState extends ConsumerState<VodDiagPage> {
           SizedBox(height: 16.ts(context)),
           _card(tvTheme, '网盘配置中心探测', _buildProbeSection()),
           SizedBox(height: 16.ts(context)),
+          _card(tvTheme, '上次崩溃 / 最后动作', _buildCrashSection()),
+          SizedBox(height: 16.ts(context)),
           _card(tvTheme, 'spider jar', _buildJarSection()),
           if (_inspection != null) ...[
             SizedBox(height: 16.ts(context)),
@@ -939,6 +954,54 @@ class _VodDiagPageState extends ConsumerState<VodDiagPage> {
         ],
       ],
     );
+  }
+
+  /// 「上次崩溃 / 最后动作」。
+  ///
+  /// 扫码登录时 jar 常把整个进程干掉，用户手里只有「闪退」两个字。这里把
+  /// 原生侧记下的最后一步和异常堆栈原样摊开：拍一张照就能区分是 jar 自己
+  /// 的线程抛了异常，还是宿主桥的问题。
+  Widget _buildCrashSection() {
+    final tvTheme = context.tvTheme;
+    final report = _crash;
+    final stage = report?.lastStage.trim() ?? '';
+    final crash = report?.crash.trim() ?? '';
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        _line(tvTheme, '最后动作', stage.isEmpty ? '暂无记录' : _readableStage(stage)),
+        SizedBox(height: 6.ts(context)),
+        Text(
+          crash.isEmpty
+              ? '没有捕获到 jar 异常。若刚才确实闪退过，说明进程是被 killProcess 或'
+                  '原生信号结束的 —— 上面的「最后动作」会停在崩溃前那一步。'
+              : crash,
+          style: AppTextStyles.t14.copyWith(
+            color: crash.isEmpty ? tvTheme.secondaryTextColor : tvTheme.primaryTextColor,
+            height: 1.5,
+          ),
+        ),
+        SizedBox(height: 10.ts(context)),
+        TvButton(
+          title: '刷新',
+          size: TvButtonSize.small,
+          isSecondary: true,
+          onTap: _loadCrashReport,
+        ),
+      ],
+    );
+  }
+
+  /// `1733456789012 invoke detailContent @cfg done`
+  /// → `14:22:31 invoke detailContent @cfg done`
+  String _readableStage(String raw) {
+    final space = raw.indexOf(' ');
+    if (space <= 0) return raw;
+    final ms = int.tryParse(raw.substring(0, space));
+    if (ms == null) return raw;
+    final at = DateTime.fromMillisecondsSinceEpoch(ms);
+    String two(int value) => value.toString().padLeft(2, '0');
+    return '${two(at.hour)}:${two(at.minute)}:${two(at.second)} ${raw.substring(space + 1)}';
   }
 
   Widget _buildJarSection() {

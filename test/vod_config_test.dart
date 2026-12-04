@@ -245,4 +245,54 @@ void main() {
     expect(config.parses.single.isValid, isTrue);
     expect(VodConfig.empty.parses, isEmpty);
   });
+
+  group('每条线路的默认站点', () {
+    VodConfig build({String sourceDefault = '', String globalDefault = ''}) => VodConfig.fromSection(
+          <String, dynamic>{
+            'defaultSiteId': globalDefault,
+            'sources': <Map<String, dynamic>>[
+              <String, dynamic>{..._source(id: 'src1', name: '线路一'), 'defaultSiteId': sourceDefault},
+              _source(id: 'src2', name: '线路二'),
+            ],
+            'sites': <Map<String, dynamic>>[
+              _site(id: 'src1:a', sourceId: 'src1', key: 'a', name: '一号站'),
+              _site(id: 'src1:b', sourceId: 'src1', key: 'b', name: '二号站'),
+              _site(id: 'src2:c', sourceId: 'src2', key: 'c', name: '三号站'),
+            ],
+          },
+        );
+
+    test('源级默认站点优先于全局默认', () {
+      final config = build(sourceDefault: 'src1:b', globalDefault: 'src1:a');
+      expect(config.defaultSiteFor(config.sources[0])?.id, 'src1:b');
+    });
+
+    test('源没设默认时，全局默认属于本线路就用它', () {
+      final config = build(globalDefault: 'src1:b');
+      expect(config.defaultSiteFor(config.sources[0])?.id, 'src1:b');
+    });
+
+    test('全局默认属于别的线路时，退回本线路第一个站点', () {
+      // 这是「所有线路共用一个全局默认」的老行为：线路二只能落到第一个站点。
+      final config = build(globalDefault: 'src1:b');
+      expect(config.defaultSiteFor(config.sources[1])?.id, 'src2:c');
+    });
+
+    test('源级默认指向别的线路的站点时忽略它', () {
+      // 服务端会清空这种悬空引用，客户端仍要按「不属于就不认」兜住旧数据。
+      final config = build(sourceDefault: 'src2:c');
+      expect(config.defaultSiteFor(config.sources[0])?.id, 'src1:a');
+    });
+
+    test('源下没有站点时返回 null', () {
+      final config = build();
+      expect(config.defaultSiteFor(_emptySource()), isNull);
+    });
+  });
 }
+
+/// 没有任何站点的源：用于验证 `defaultSiteFor` 不抛越界。
+VodSource _emptySource() => VodSource.fromJson(<String, dynamic>{
+      'id': 'src-empty',
+      'name': '空线路',
+    });

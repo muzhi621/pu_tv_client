@@ -78,15 +78,19 @@ class _TvFocusableState extends State<TvFocusable> {
             : (widget.child ?? const SizedBox.shrink());
         return content
             .animate(target: isFocused ? 1 : 0, onPlay: (controller) => controller.stop())
-            .scale(begin: const Offset(1, 1), end: const Offset(1, 1.05), duration: 120.ms, curve: Curves.easeOutCubic)
+            .scale(begin: const Offset(1, 1), end: const Offset(1, 1.06), duration: 120.ms, curve: Curves.easeOutCubic)
             .boxShadow(
               begin: const BoxShadow(color: Colors.transparent),
               // Same rule as [TvFocusStyle]: a 24-blur halo smears on a light
               // palette, so focus there is a crisp accent edge instead.
+              //
+              // 但 spread 必须够大：浅色主题下只扩 1~2px 的 accent 边，
+              // 在 2 米外看几乎等于没有——这正是「遥控器移上去看不出来」的
+              // 由来。这里改成 3px 实心边（blur=0），任何底色上都立得住。
               end: BoxShadow(
                 blurRadius: activeTheme.isLight ? 0 : 24,
-                spreadRadius: 1,
-                color: activeTheme.focusColor.withValues(alpha: activeTheme.isLight ? 1.0 : 0.4),
+                spreadRadius: activeTheme.isLight ? 3 : 2,
+                color: activeTheme.focusColor.withValues(alpha: activeTheme.isLight ? 1.0 : 0.5),
               ),
               borderRadius: BorderRadius.circular(20.sp),
             );

@@ -45,6 +45,16 @@ class _VodBrowsePageState extends State<VodBrowsePage> {
   VodSiteEngine? _engine;
   VodSite? _site;
 
+  /// 当前所在的「线路」——即云端下发的 TVBox 源。
+  ///
+  /// 一个设备可以同时被勾选多个源（王小二2 / 饭太硬 / OK…），展开后所有
+  /// 站点混在一个列表里。用户需要的是「先选线路、再看这条线路的站点」，
+  /// 而不是在 300 个混排站点里找。
+  ///
+  /// 线路切换只改「当前站点」与显示，不改配置本身：`sites` 永远是全量，
+  /// 站点弹窗按 `_source` 过滤。
+  VodSource? _source;
+
   VodHome? _home;
   VodPage? _page;
 
@@ -83,7 +93,14 @@ class _VodBrowsePageState extends State<VodBrowsePage> {
       }
     }
     _site ??= _config.preferredSite;
+    _source = _sourceOfSite(_site);
     if (_site != null) {
+      // 先用上一次的首页把画面铺满，再去后台刷新。
+      // 之前这里每次都从 `_home = null` 开始，于是「返回首页 / 再进影音板块」
+      // 都要重新转圈几秒——用户看到的就是「每次进来都在初始化」。
+      final engine = _engine;
+      final cached = engine == null ? null : VodHomeStability.instance.peek(engine.cacheKey(_site!));
+      if (cached != null && !cached.isEmpty) _home = cached;
       _loadHome();
     }
     // 其余站点的 jar 在后台预下：切站点时就不用再等下载了。
@@ -111,6 +128,7 @@ class _VodBrowsePageState extends State<VodBrowsePage> {
       _engine = VodSiteEngine(config: next);
       // 配置刷新时也回到云端默认站点：用户没手动切过站点，就该按最新下发走。
       _site = next.preferredSite;
+      _source = _sourceOfSite(_site);
       _home = null;
       _page = null;
       _error = '';
@@ -132,6 +150,11 @@ class _VodBrowsePageState extends State<VodBrowsePage> {
       _config = next;
       _engine = VodSiteEngine(config: next);
       _site = next.preferredSite;
+      _source = _sourceOfSite(_site);
+      // 站点可能整个换掉，旧的首页内容不能留：否则会短暂把上一个源的海报
+      // 铺在新站点名下。
+      _home = null;
+      _page = null;
       _syncing = false;
       _error = '';
     });
@@ -149,10 +172,12 @@ class _VodBrowsePageState extends State<VodBrowsePage> {
     final engine = _engine;
     if (site == null || engine == null) return;
     // 首次进这个 csp_ 站点时，jar 可能还没预热完，这一步会在原生侧同步下载。
-    // 拿它做「准备中」提示的依据：刷新同一个站点时 _home 已有值，不再提示。
-    final preparing = site.requiresSpiderJar && _home == null;
+    // 拿它做「准备中」提示的依据：已经有内容（缓存或本次已加载）就不再提示。
+    final hasContent = _home != null && !_home!.isEmpty;
+    final preparing = site.requiresSpiderJar && !hasContent;
     setState(() {
-      _busy = true;
+      // 有内容时不要用整屏转圈盖住它：后台刷新是"悄悄更新"，不是"重新初始化"。
+      _busy = !hasContent;
       _preparing = preparing;
       _error = '';
       _tid = '';
@@ -179,10 +204,14 @@ class _VodBrowsePageState extends State<VodBrowsePage> {
     } catch (error) {
       if (!mounted) return;
       setState(() {
-        _home = null;
         _busy = false;
         _preparing = false;
-        _error = _messageOf(error);
+        // 刷新失败时保留屏幕上已有的内容，只用错误文案占位空白页——
+        // 网络抖一下就把用户刚看到的分类全清掉，没有任何好处。
+        if (_home == null || _home!.isEmpty) {
+          _home = null;
+          _error = _messageOf(error);
+        }
       });
     }
   }
@@ -251,13 +280,84 @@ class _VodBrowsePageState extends State<VodBrowsePage> {
     }
   }
 
+  /// 站点属于哪条线路；找不到（老配置没有 sources）时返回 null。
+  VodSource? _sourceOfSite(VodSite? site) {
+    if (site == null) return null;
+    for (final source in _config.sources) {
+      if (source.id == site.sourceId) return source;
+    }
+    return null;
+  }
+
+  /// 某条线路的默认站点（规则见 [VodConfig.defaultSiteFor]）。
+  VodSite? _defaultSiteOf(VodSource source) => _config.defaultSiteFor(source);
+
+  /// 有站点的线路。没有站点的源切过去只会是一片空白，直接不列。
+  List<VodSource> get _usableSources {
+    final bySource = <String, int>{};
+    for (final site in _config.sites) {
+      bySource[site.sourceId] = (bySource[site.sourceId] ?? 0) + 1;
+    }
+    return _config.sources
+        .where((source) => (bySource[source.id] ?? 0) > 0)
+        .toList(growable: false);
+  }
+
+  /// 切换线路：释放旧线路的 spider 实例，落到该线路的默认站点，再加载首页。
+  Future<void> _pickSource() async {
+    final sources = _usableSources;
+    if (sources.length < 2) return;
+    final picked = await TvDialogUtils.showSelect<VodSource>(
+      context: context,
+      title: i18n('vod_pick_source_title'),
+      selectedValue: _source,
+      items: sources
+          .map((source) => TvSelectItem<VodSource>(
+                title: source.name.isEmpty ? source.url : source.name,
+                value: source,
+                subtitle: i18n(
+                  'vod_source_site_count',
+                  args: {'count': '${_config.sites.where((s) => s.sourceId == source.id).length}'},
+                ),
+              ))
+          .toList(),
+    );
+    if (picked == null || !mounted || picked.id == _source?.id) return;
+    // 与换站同理：spider 有静态状态，不释放会让新线路的第一个站点继承旧线路
+    // 的分类缓存与 Cookie。
+    final engine = _engine;
+    if (engine != null) await engine.release();
+    if (!mounted) return;
+    setState(() {
+      _source = picked;
+      _site = _defaultSiteOf(picked);
+      _home = null;
+      _page = null;
+      _error = '';
+    });
+    if (_site == null) {
+      setState(() => _error = i18n('vod_source_empty'));
+      return;
+    }
+    await _loadHome();
+  }
+
   Future<void> _pickSite() async {
     if (_config.sites.isEmpty) return;
+    // 站点清单只跟当前线路走：多源下发时把 300 个混排站点铺出来，等于
+    // 让用户自己在一堆同名站点里猜哪个属于哪条线路。
+    final pool = _source == null
+        ? _config.sites
+        : _config.sites.where((site) => site.sourceId == _source!.id).toList(growable: false);
+    if (pool.isEmpty) {
+      setState(() => _error = i18n('vod_source_empty'));
+      return;
+    }
     final picked = await TvDialogUtils.showSelect<VodSite>(
       context: context,
       title: i18n('vod_pick_site'),
       selectedValue: _site,
-      items: _config.sites
+      items: pool
           .map((site) => TvSelectItem<VodSite>(
                 title: site.name,
                 value: site,
@@ -359,10 +459,30 @@ class _VodBrowsePageState extends State<VodBrowsePage> {
   Widget _buildHeader(TvThemeData tvTheme) {
     final site = _site;
     final canPage = _keyword.isNotEmpty || _tid.isNotEmpty;
+    // 只有一条线路时「选线路」是个死按钮，不占位置。
+    final multiSource = _usableSources.length > 1;
+    final sourceName = _source?.name ?? '';
+    final heading = [
+      if (sourceName.isNotEmpty) sourceName,
+      if (site != null) site.name,
+    ].join(' · ');
     return Padding(
       padding: EdgeInsets.symmetric(horizontal: _menuInset.ts(context)),
       child: Row(
         children: [
+          if (multiSource) ...[
+            TvButton(
+              title: i18n('vod_pick_source'),
+              icon: const Icon(Icons.alt_route_rounded),
+              iconPosition: TvIconPosition.left,
+              size: TvButtonSize.medium,
+              fontSize: 22,
+              isSecondary: true,
+              autofocus: true,
+              onTap: _pickSource,
+            ),
+            SizedBox(width: 18.ts(context)),
+          ],
           TvButton(
             title: i18n('vod_pick_site'),
             icon: const Icon(Icons.dns_outlined),
@@ -370,7 +490,8 @@ class _VodBrowsePageState extends State<VodBrowsePage> {
             size: TvButtonSize.medium,
             fontSize: 22,
             isSecondary: true,
-            autofocus: true,
+            // 单线路时它就是第一个按钮，焦点落在它身上；多线路时焦点给「选线路」。
+            autofocus: !multiSource,
             onTap: _pickSite,
           ),
           SizedBox(width: 18.ts(context)),
@@ -386,10 +507,10 @@ class _VodBrowsePageState extends State<VodBrowsePage> {
           SizedBox(width: 18.ts(context)),
           Expanded(
             child: Text(
-              site?.name ?? '',
+              heading,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: AppTextStyles.t28.copyWith(
+              style: AppTextStyles.t24.copyWith(
                 fontWeight: FontWeight.w600,
                 color: tvTheme.primaryTextColor,
               ),
@@ -592,6 +713,10 @@ class _VodBrowsePageState extends State<VodBrowsePage> {
         itemBuilder: (context, index) {
           final (tid, name) = entries[index];
           final selected = tid == _tid;
+          // 分类条原来只有「当前分类」上色，焦点经过时只有 TvFocusable 默认
+          // 的 1.05 缩放加一层淡阴影 —— 浅色主题下等于没反应。用 builder
+          // 拿到 isFocused，让遥控器移上去就整块变 accent，和顶部按钮同一
+          // 套语言：填充实色 + 高对比描边 + 加粗。
           return TvFocusable(
             onTap: () {
               if (tid.isEmpty) {
@@ -600,27 +725,32 @@ class _VodBrowsePageState extends State<VodBrowsePage> {
                 _loadCategory(tid);
               }
             },
-            child: Container(
-              alignment: Alignment.center,
-              padding: EdgeInsets.symmetric(horizontal: 26.ts(context)),
-              decoration: BoxDecoration(
-                color: selected
-                    ? tvTheme.focusColor.withValues(alpha: 0.18)
-                    : tvTheme.backgroundColor.withValues(alpha: 0.5),
-                borderRadius: BorderRadius.circular(14.sp),
-                border: Border.all(
-                  color: selected ? tvTheme.focusColor : Colors.transparent,
-                  width: 1.5.sp,
+            builder: (context, isFocused, _) {
+              final active = selected || isFocused;
+              return Container(
+                alignment: Alignment.center,
+                padding: EdgeInsets.symmetric(horizontal: 26.ts(context)),
+                decoration: BoxDecoration(
+                  color: active
+                      ? tvTheme.focusColor
+                      : tvTheme.buttonSurface.withValues(alpha: 0.45),
+                  borderRadius: BorderRadius.circular(14.sp),
+                  border: Border.all(
+                    color: isFocused
+                        ? tvTheme.onFocusColor.withValues(alpha: 0.92)
+                        : Colors.transparent,
+                    width: 2.5.sp,
+                  ),
                 ),
-              ),
-              child: Text(
-                name,
-                style: AppTextStyles.t19.copyWith(
-                  color: selected ? tvTheme.focusColor : tvTheme.primaryTextColor,
-                  fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                child: Text(
+                  name,
+                  style: AppTextStyles.t19.copyWith(
+                    color: active ? Colors.white : tvTheme.primaryTextColor,
+                    fontWeight: active ? FontWeight.w700 : FontWeight.w500,
+                  ),
                 ),
-              ),
-            ),
+              );
+            },
           );
         },
       ),
@@ -647,11 +777,16 @@ class _VodBrowsePageState extends State<VodBrowsePage> {
             curve: TvFocusStyle.curve,
             padding: EdgeInsets.all(7.ts(context)),
             decoration: BoxDecoration(
-              color: tvTheme.backgroundColor,
+              // 聚焦时整块泛 accent：海报封面是深色图，光靠一圈边框在
+              // 密集网格里不够跳。
+              color: focused
+                  ? tvTheme.focusColor.withValues(alpha: 0.22)
+                  : tvTheme.backgroundColor,
               borderRadius: borderRadius,
               border: Border.all(
                 color: focused ? tvTheme.focusColor : Colors.transparent,
-                width: 2.sp,
+                // 3sp：海报格子之间间距大，2sp 的框在电视上看只是一条浅浅的边。
+                width: 3.sp,
               ),
             ),
             child: Column(

@@ -403,27 +403,32 @@ class _VodDetailPageState extends State<VodDetailPage> {
           final selected = index == _lineIndex;
           return TvFocusable(
             onTap: () => setState(() => _lineIndex = index),
-            child: Container(
-              alignment: Alignment.center,
-              padding: EdgeInsets.symmetric(horizontal: 18.ts(context)),
-              decoration: BoxDecoration(
-                color: selected
-                    ? tvTheme.focusColor.withValues(alpha: 0.18)
-                    : tvTheme.backgroundColor.withValues(alpha: 0.5),
-                borderRadius: BorderRadius.circular(12.sp),
-                border: Border.all(
-                  color: selected ? tvTheme.focusColor : Colors.transparent,
-                  width: 1.5.sp,
+            builder: (context, isFocused, _) {
+              final active = selected || isFocused;
+              return Container(
+                alignment: Alignment.center,
+                padding: EdgeInsets.symmetric(horizontal: 18.ts(context)),
+                decoration: BoxDecoration(
+                  color: active
+                      ? tvTheme.focusColor
+                      : tvTheme.buttonSurface.withValues(alpha: 0.45),
+                  borderRadius: BorderRadius.circular(12.sp),
+                  border: Border.all(
+                    color: isFocused
+                        ? tvTheme.onFocusColor.withValues(alpha: 0.92)
+                        : Colors.transparent,
+                    width: 2.5.sp,
+                  ),
                 ),
-              ),
-              child: Text(
-                _lineLabel(lines[index].flag, index),
-                style: AppTextStyles.t16.copyWith(
-                  color: selected ? tvTheme.focusColor : tvTheme.primaryTextColor,
-                  fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                child: Text(
+                  _lineLabel(lines[index].flag, index),
+                  style: AppTextStyles.t16.copyWith(
+                    color: active ? Colors.white : tvTheme.primaryTextColor,
+                    fontWeight: active ? FontWeight.w700 : FontWeight.w500,
+                  ),
                 ),
-              ),
-            ),
+              );
+            },
           );
         },
       ),
@@ -460,20 +465,33 @@ class _VodDetailPageState extends State<VodDetailPage> {
       itemCount: line.episodes.length,
       itemBuilder: (context, index) {
         final episode = line.episodes[index];
+        // 选集格子是这一页最常按的控件，原来聚焦时只有默认缩放，
+        // 一屏几十个格子根本看不出光标停在哪一集。
         return TvFocusable(
           onTap: () => _play(episode),
-          child: Container(
+          builder: (context, isFocused, _) => Container(
             alignment: Alignment.center,
             padding: EdgeInsets.symmetric(horizontal: 8.ts(context)),
             decoration: BoxDecoration(
-              color: tvTheme.backgroundColor.withValues(alpha: 0.5),
+              color: isFocused
+                  ? tvTheme.focusColor
+                  : tvTheme.buttonSurface.withValues(alpha: 0.5),
               borderRadius: BorderRadius.circular(12.sp),
+              border: Border.all(
+                color: isFocused
+                    ? tvTheme.onFocusColor.withValues(alpha: 0.92)
+                    : Colors.transparent,
+                width: 2.5.sp,
+              ),
             ),
             child: Text(
               episode.name,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: AppTextStyles.t16.copyWith(color: tvTheme.primaryTextColor),
+              style: AppTextStyles.t16.copyWith(
+                color: isFocused ? Colors.white : tvTheme.primaryTextColor,
+                fontWeight: isFocused ? FontWeight.w700 : FontWeight.w500,
+              ),
             ),
           ),
         );

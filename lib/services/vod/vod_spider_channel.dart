@@ -307,6 +307,22 @@ class VodSpiderChannel {
     return _asInt(raw?['removed']);
   }
 
+  /// 读取崩溃取证：最后一次 jar 调用 + 最近的崩溃堆栈。
+  ///
+  /// 加固 jar 在扫码登录路径上崩溃时，进程会直接消失，系统日志在电视上
+  /// 根本拿不到。原生侧因此常驻一份「最后动作 + 异常堆栈」，这里只是把它
+  /// 读上来给诊断页显示。
+  static Future<VodCrashReport> crashLog() async {
+    final raw = await _invokeMap('crashLog');
+    if (raw == null || raw['ok'] != true) {
+      return const VodCrashReport(lastStage: '', crash: '');
+    }
+    return VodCrashReport(
+      lastStage: raw['lastStage']?.toString() ?? '',
+      crash: raw['crash']?.toString() ?? '',
+    );
+  }
+
   // ------------------------------------------------------------------------
 
   static Future<VodSpiderCall> _call(
@@ -544,6 +560,23 @@ class VodJarWarmup {
   final bool cached;
 
   bool get ok => failure == null;
+}
+
+/// 崩溃取证：最后一次 jar 动作 + 最近的崩溃堆栈。
+///
+/// [crash] 为空是正常情况（还没崩过）。非空时第一行带
+/// `thread=… fromJar=…`：`fromJar=true` 说明是 spider jar 自己的代码抛的，
+/// 而不是我们的宿主桥。
+class VodCrashReport {
+  const VodCrashReport({required this.lastStage, required this.crash});
+
+  /// 形如 `1733... invoke detailContent @config_center done`。
+  final String lastStage;
+
+  /// 最近一次的异常堆栈（最多几 KB）；空串表示没记录到。
+  final String crash;
+
+  bool get hasCrash => crash.trim().isNotEmpty;
 }
 
 class VodHostDiagnostics {

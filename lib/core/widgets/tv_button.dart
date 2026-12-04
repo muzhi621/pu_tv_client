@@ -78,13 +78,19 @@ class TvButton extends StatelessWidget {
           // House style: button icons and text are white in every state and
           // every theme mode — the accent fills (and the dark resting
           // surfaces) are strong enough to carry white everywhere.
+          //
+          // 焦点填充必须是**不透明**的 accent。之前这里是 0.65 alpha：
+          // 浅色主题下 #00A1FF 叠白底等于一块淡蓝白，深色主题下叠 #121212
+          // 又偏暗，"遥控器移上去"和"没移上去"几乎看不出差别 —— 用户只能
+          // 靠按下 OK 之后弹窗里的选中项才知道焦点在哪。TV 上焦点是唯一的
+          // 位置反馈，宁可刺眼也不能含糊。
           if (selected) {
             bgColor = activeTheme.focusColor;
             foregroundColor = Colors.white;
           } else if (isFocused) {
             bgColor = useFadedFocus
                 ? activeTheme.focusColor.withValues(alpha: 0.5)
-                : activeTheme.focusColor.withValues(alpha: 0.65);
+                : activeTheme.focusColor;
             foregroundColor = Colors.white;
           } else {
             // buttonSurface, not cardColor: on light palettes the card is a
@@ -116,15 +122,31 @@ class TvButton extends StatelessWidget {
                 : (isSecondary ? activeTheme.secondaryTextColor : activeTheme.primaryTextColor);
           }
 
+          // 描边画在 child **之上**（foregroundDecoration）。
+          // TvFocusStyle 已经挂了 DpadBorderEffect，但那是 BoxDecoration
+          // 的背景层：按钮自己的不透明填充会把它整条盖掉，于是深色主题下
+          // 只剩下一点色差。这里补的是真正可见的那一圈。
+          final ringColor = isFocused && !excludeFocus
+              ? activeTheme.onFocusColor.withValues(alpha: 0.92)
+              : Colors.transparent;
+
           return AnimatedContainer(
             duration: TvFocusStyle.focusDuration(state.focused),
             curve: TvFocusStyle.curve,
             padding: padding,
             decoration: BoxDecoration(color: bgColor, borderRadius: borderRadius),
+            foregroundDecoration: BoxDecoration(
+              borderRadius: borderRadius,
+              border: Border.all(color: ringColor, width: 3.sp),
+            ),
             child: IconTheme(
               data: IconThemeData(size: iconSize, color: foregroundColor),
               child: DefaultTextStyle(
-                style: baseTextStyle.copyWith(color: foregroundColor),
+                style: baseTextStyle.copyWith(
+                  color: foregroundColor,
+                  // 聚焦时加粗：远处看电视时字重差比色差更容易被眼睛抓到。
+                  fontWeight: isFocused && !excludeFocus ? FontWeight.w700 : null,
+                ),
                 child: child,
               ),
             ),

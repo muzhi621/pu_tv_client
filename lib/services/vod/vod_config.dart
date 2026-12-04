@@ -123,6 +123,27 @@ class VodConfig {
     return null;
   }
 
+  /// 某条线路（源）的默认站点。
+  ///
+  /// 三级回退，全部来自云端，客户端不自己发明规则：
+  ///   1. `source.defaultSiteId` —— 资源库里给这条线路单独设的默认站点；
+  ///   2. 全局 [defaultSiteId] —— 「跟随资源库默认」兜底的那个，属于本线路才用；
+  ///   3. 该线路的第一个站点。
+  ///
+  /// 终端「选线路」切到哪条线路，就落在它自己的默认站点上——所有线路共用
+  /// 一个全局默认，会让没被选中的线路只能落到第一个站点。
+  VodSite? defaultSiteFor(VodSource source) {
+    final list = sites.where((site) => site.sourceId == source.id).toList(growable: false);
+    if (list.isEmpty) return null;
+    for (final preset in <String>[source.defaultSiteId, defaultSiteId]) {
+      if (preset.isEmpty) continue;
+      for (final site in list) {
+        if (site.id == preset) return site;
+      }
+    }
+    return list.first;
+  }
+
   /// 按源分组，UI 上「切换源 → 看站点」用。
   Map<VodSource, List<VodSite>> get groupedSites {
     final grouped = <VodSource, List<VodSite>>{};
@@ -183,6 +204,7 @@ class VodSource {
     this.spiderMd5 = '',
     this.spiderFlavor = 'fongmi',
     this.mode = 'parsed',
+    this.defaultSiteId = '',
   });
 
   factory VodSource.fromJson(Map<String, dynamic> json) => VodSource(
@@ -197,6 +219,8 @@ class VodSource {
         // 双轨下发模式：parsed = 用云端展开的 sites；url = 终端自己拉配置解析。
         // 老云端不带这个字段时默认 parsed，行为与升级前完全一致。
         mode: json['mode'] == 'url' ? 'url' : 'parsed',
+        // 这条线路自己的默认站点（资源库里按线路设的）。空 = 用第一个站点。
+        defaultSiteId: _str(json['defaultSiteId']),
       );
 
   final String id;
@@ -235,6 +259,7 @@ class VodSource {
         spiderMd5: spiderMd5 ?? this.spiderMd5,
         spiderFlavor: spiderFlavor,
         mode: mode,
+        defaultSiteId: defaultSiteId,
       );
 }
 

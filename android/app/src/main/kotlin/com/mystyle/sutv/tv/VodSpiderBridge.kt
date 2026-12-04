@@ -78,6 +78,15 @@ internal class VodSpiderBridge(
         /** 存储扫描时凭证类值最多回显多少字符（够认出是 Cookie，又不至于泄露全值）。 */
         private const val STORAGE_PREVIEW_CHARS = 12
 
+        /** 崩溃取证文件所在目录（`files/vod_spider_diag`）。 */
+        private const val DIAG_DIR = "vod_spider_diag"
+
+        /** 崩溃守卫全进程只装一次：DefaultUncaughtExceptionHandler 是全局的。 */
+        private val crashGuardInstalled = java.util.concurrent.atomic.AtomicBoolean(false)
+
+        /** 已吞掉的 jar 后台异常次数，用于给「无限吞」兜底。 */
+        private val swallowedCrashes = java.util.concurrent.atomic.AtomicInteger(0)
+
         /**
          * 非凭证键的回显上限。
          *
@@ -273,6 +282,93 @@ internal class VodSpiderBridge(
         runCatching { com.github.catvod.Runtime.set(context) }
             .onFailure { Log.w(TAG, "Runtime.set(context) 失败，QuickJS 可能不可用", it) }
         channel.setMethodCallHandler(this)
+        installJarCrashGuard(context)
+    }
+
+    // ------------------------------------------------------- 崩溃取证与兜底
+
+    /**
+     * 加固 jar 的登录流程（网盘扫码）会在自己的线程里跑网络与写盘，
+     * 一旦那里抛未捕获异常，ART 的默认处理器会**直接杀掉整个进程** ——
+     * 用户看到的就是「点一下就退回桌面」，没有任何报错可查。
+     *
+     * 这里做两件事：
+     *  1. 把异常堆栈落到 `files/vod_spider_diag/crash.log`，下次启动可在
+     *     诊断页读出来；
+     *  2. 对「来自 catvod 链路、且不在主线程」的异常**吞掉**，让 App 活着。
+     *     代价是这个 jar 的后台任务废了，但比整个 App 消失好——而且用户
+     *     还能进诊断页把日志导出来。
+     *
+     * 主线程异常仍然交给原处理器：Flutter 的状态已经不保证一致，硬撑只会
+     * 变成花屏或点不动的假死界面。
+     */
+    private fun installJarCrashGuard(context: Context) {
+        if (!crashGuardInstalled.compareAndSet(false, true)) return
+        val previous = Thread.getDefaultUncaughtExceptionHandler()
+        Thread.setDefaultUncaughtExceptionHandler { thread, error ->
+            val fromJar = error.stackTrace.any { frame ->
+                frame.className.startsWith("com.github.catvod") ||
+                    frame.className.startsWith("com.fongmi") ||
+                    frame.className.startsWith("com.wex")
+            }
+            runCatching { appendCrashLog(context, thread, error, fromJar) }
+            val isMain = thread === Looper.getMainLooper().thread
+            // 连续拦截上限：真遇到内存耗尽这类每次都抛的错误，吞掉只会让
+            // 进程反复在坏状态里打转，交回默认处理让系统回收更干净。
+            val canSwallow = fromJar && !isMain && swallowedCrashes.incrementAndGet() <= 5
+            if (canSwallow) {
+                Log.e(TAG, "jar 后台线程异常已拦截（进程继续运行）", error)
+            } else {
+                previous?.uncaughtException(thread, error)
+                    ?: throw error
+            }
+        }
+    }
+
+    /** 覆盖写一行「最后动作」，每秒最多几次，开销可以忽略。 */
+    private fun noteStage(text: String) {
+        runCatching {
+            diagFile("last_stage.txt").writeText("${System.currentTimeMillis()} $text")
+        }
+    }
+
+    private fun diagFile(name: String): File {
+        val dir = File(context.filesDir, DIAG_DIR).apply { mkdirs() }
+        return File(dir, name)
+    }
+
+    private fun appendCrashLog(context: Context, thread: Thread, error: Throwable, fromJar: Boolean) {
+        val writer = java.io.StringWriter()
+        runCatching { error.printStackTrace(java.io.PrintWriter(writer)) }
+        val stamp = java.text.SimpleDateFormat("MM-dd HH:mm:ss", java.util.Locale.US)
+            .format(java.util.Date())
+        val header = "==== $stamp thread=${thread.name} fromJar=$fromJar\n"
+        val file = diagFile("crash.log")
+        // 只留最近一次（上限 64KB）：电视上没人会滚动几百行日志，而
+        // 每次复现都从干净的一段开始读最省事。
+        val previous = if (file.exists() && file.length() < 64 * 1024) {
+            runCatching { file.readText() }.getOrDefault("")
+        } else {
+            ""
+        }
+        file.writeText(previous + header + writer.toString().take(6000) + "\n")
+        noteStage("crash ${error.javaClass.name}: ${error.message.orEmpty().take(120)}")
+    }
+
+    /**
+     * 崩溃诊断：最后动作 + 最近的 jar 崩溃堆栈。
+     *
+     * 这条链路在电视上没有 logcat，用户能提供的只有截图，所以文案必须是
+     * 「最后做了什么 + 谁抛的」，不能只有一句「出错了」。
+     */
+    private fun handleCrashLog(call: MethodCall): Map<String, Any?> {
+        val stage = runCatching { diagFile("last_stage.txt").readText() }.getOrDefault("")
+        val crash = runCatching { diagFile("crash.log").readText() }.getOrDefault("")
+        return mapOf(
+            "ok" to true,
+            "lastStage" to stage.takeLast(1000),
+            "crash" to crash.takeLast(6000),
+        )
     }
 
     /**
@@ -313,12 +409,21 @@ internal class VodSpiderBridge(
             "storageScan" -> ::handleStorageScan
             "applyPrefs" -> ::handleApplyPrefs
             "clearCache" -> ::handleClearCache
+            "crashLog" -> ::handleCrashLog
             else -> {
                 result.notImplemented()
                 return
             }
         }
         executor.execute {
+            // 打点先于调用：进程如果被 jar 直接 killProcess（防白嫖校验），
+            // 这两个文件就是唯一能说明「死在哪一步」的线索。
+            val stageLabel = if (call.method == "invoke") {
+                "invoke ${call.argument<String>("method").orEmpty()} @${call.argument<String>("siteKey").orEmpty()}"
+            } else {
+                call.method
+            }
+            noteStage("$stageLabel begin")
             try {
                 // 同一 siteKey 的 prepareSite 必须串行：4 线程池会让两个并发 prepare
                 // 同时通过 "spiders[siteKey] 不存在" 的检查，各建一个实例，先建者泄漏；
@@ -330,9 +435,11 @@ internal class VodSpiderBridge(
                     ) { Any() }
                 } else null
                 val value = if (lock != null) synchronized(lock) { action(call) } else action(call)
+                noteStage("$stageLabel ok")
                 mainHandler.post { result.success(value) }
             } catch (error: Throwable) {
                 Log.w(TAG, "channel ${call.method} failed", error)
+                noteStage("$stageLabel error ${error.javaClass.simpleName}: ${error.message.orEmpty().take(120)}")
                 val payload = failurePayload(error)
                 mainHandler.post { result.success(payload) }
             }

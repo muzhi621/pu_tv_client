@@ -24,7 +24,19 @@ class VodHomeStability {
   final Set<String> _degraded = <String>{};
   final Map<String, Future<VodHome>> _flights = <String, Future<VodHome>>{};
 
+  /// 上一次成功拿到的首页，按 `engine.cacheKey(site)` 存。
+  ///
+  /// 只做进程内缓存，不落盘：目的是让「返回首页 / 再进影音板块」不用从头
+  /// 转圈。缓存一旦被配置刷新清掉（[clear]），下次进页面才重新拉。
+  final Map<String, VodHome> _lastHome = <String, VodHome>{};
+
   int _generation = 0;
+
+  /// 取上一次成功的首页；没有则返回 null。
+  ///
+  /// 调用方拿到后应当**先铺内容再刷新**：电视上白屏转圈五秒和「内容立刻
+  /// 出现、几秒后悄悄更新」是两种完全不同的产品。
+  VodHome? peek(String key) => _lastHome[key];
 
   /// 取首页。同一 key 的并发请求共用同一个 Future。
   Future<VodHome> load(String key, Future<VodHome> Function() fetch) {
@@ -64,6 +76,9 @@ class VodHomeStability {
           // 永久拉低，后面真正的残缺再也识别不出来。
         } else {
           _baseline[key] = result.categories.length;
+          // 只有健康结果才覆盖缓存：残缺首页一旦铺到屏幕上，用户会以为
+          // 这个站没内容，比多转一圈更糟。
+          _lastHome[key] = result;
           _degraded.remove(key);
         }
       }
@@ -94,6 +109,7 @@ class VodHomeStability {
   void clear() {
     _baseline.clear();
     _degraded.clear();
+    _lastHome.clear();
     _generation++;
   }
 }
