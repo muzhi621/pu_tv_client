@@ -236,6 +236,10 @@ class VodSource {
   /// 下发模式：`parsed`（默认，云端解析）或 `url`（终端直连解析）。
   final String mode;
 
+  /// 这条线路自己的默认站点 id（资源库里按线路设的）。
+  /// 空表示没单独设，终端按 [VodConfig.defaultSiteFor] 的三级回退取。
+  final String defaultSiteId;
+
   bool get isUrlMode => mode == 'url' && url.isNotEmpty;
 
   /// 配置里 `spider` 字段附带的 `;md5;<hash>` 校验和。
