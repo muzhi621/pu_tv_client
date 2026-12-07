@@ -68,14 +68,28 @@ class VodConfig {
   /// 影音页的三处重建（首次、配置刷新、手动重拉）都走这里，避免默认站点只在
   /// 冷启动时生效。
   VodSite? get preferredSite {
-    if (sites.isEmpty) return null;
+    final pool = usableSites.isEmpty ? sites : usableSites;
+    if (pool.isEmpty) return null;
     if (defaultSiteId.isNotEmpty) {
-      for (final site in sites) {
+      for (final site in pool) {
         if (site.id == defaultSiteId) return site;
       }
     }
-    return sites.first;
+    return pool.first;
   }
+
+  /// 云端定时检测的结论只用来「优先选谁」，不用来删除记录：
+  /// 检测有滞后，真能用而暂时被标 down 的站点，运行时失败兜底仍会逐个尝试。
+  bool isSiteUsable(VodSite site) {
+    if (site.health == 'down') return false;
+    for (final source in sources) {
+      if (source.id == site.sourceId) return source.health != 'down';
+    }
+    return true;
+  }
+
+  List<VodSite> get usableSites =>
+      sites.where(isSiteUsable).toList(growable: false);
 
   /// 需要 jar 的站点：api 以 csp_ 开头。
   List<VodSite> get spiderSites =>
@@ -133,8 +147,12 @@ class VodConfig {
   /// 终端「选线路」切到哪条线路，就落在它自己的默认站点上——所有线路共用
   /// 一个全局默认，会让没被选中的线路只能落到第一个站点。
   VodSite? defaultSiteFor(VodSource source) {
-    final list = sites.where((site) => site.sourceId == source.id).toList(growable: false);
-    if (list.isEmpty) return null;
+    final all = sites.where((site) => site.sourceId == source.id).toList(growable: false);
+    if (all.isEmpty) return null;
+    // 云端把这条线路标成失效时，先让同线路的其它站点接手；全都失效则由
+    // 调用方按原顺序兜底，不能因为一段过期的检测结果让整条线路变空。
+    final usable = all.where(isSiteUsable).toList(growable: false);
+    final list = usable.isEmpty ? all : usable;
     for (final preset in <String>[source.defaultSiteId, defaultSiteId]) {
       if (preset.isEmpty) continue;
       for (final site in list) {
@@ -205,6 +223,9 @@ class VodSource {
     this.spiderFlavor = 'fongmi',
     this.mode = 'parsed',
     this.defaultSiteId = '',
+    this.health = 'unchecked',
+    this.failCount = 0,
+    this.lastCheckAt = '',
   });
 
   factory VodSource.fromJson(Map<String, dynamic> json) => VodSource(
@@ -221,6 +242,9 @@ class VodSource {
         mode: json['mode'] == 'url' ? 'url' : 'parsed',
         // 这条线路自己的默认站点（资源库里按线路设的）。空 = 用第一个站点。
         defaultSiteId: _str(json['defaultSiteId']),
+        health: _str(json['health']).isEmpty ? 'unchecked' : _str(json['health']),
+        failCount: json['failCount'] is int ? json['failCount'] as int : 0,
+        lastCheckAt: _str(json['lastCheckAt']),
       );
 
   final String id;
@@ -240,7 +264,14 @@ class VodSource {
   /// 空表示没单独设，终端按 [VodConfig.defaultSiteFor] 的三级回退取。
   final String defaultSiteId;
 
+  /// 云端定时有效性检测的结论：ok / down / unchecked。
+  /// 只影响选中优先级，不会被当作删除依据。
+  final String health;
+  final int failCount;
+  final String lastCheckAt;
+
   bool get isUrlMode => mode == 'url' && url.isNotEmpty;
+  bool get isDown => health == 'down';
 
   /// 配置里 `spider` 字段附带的 `;md5;<hash>` 校验和。
   /// 宿主下载 jar 后应比对，防止第三方源被替换（见 #61）。
@@ -264,6 +295,9 @@ class VodSource {
         spiderFlavor: spiderFlavor,
         mode: mode,
         defaultSiteId: defaultSiteId,
+        health: health,
+        failCount: failCount,
+        lastCheckAt: lastCheckAt,
       );
 }
 
@@ -280,6 +314,9 @@ class VodSite {
     this.type = 0,
     this.searchable = false,
     this.quickSearch = false,
+    this.health = 'unchecked',
+    this.failCount = 0,
+    this.lastCheckAt = '',
   });
 
   factory VodSite.fromJson(Map<String, dynamic> json) => VodSite(
@@ -294,6 +331,9 @@ class VodSite {
         type: json['type'] is int ? json['type'] as int : 0,
         searchable: json['searchable'] == 1 || json['searchable'] == true,
         quickSearch: json['quickSearch'] == 1 || json['quickSearch'] == true,
+        health: _str(json['health']).isEmpty ? 'unchecked' : _str(json['health']),
+        failCount: json['failCount'] is int ? json['failCount'] as int : 0,
+        lastCheckAt: _str(json['lastCheckAt']),
       );
 
   final String id;
@@ -325,7 +365,13 @@ class VodSite {
   final bool searchable;
   final bool quickSearch;
 
+  /// 云端定时检测结论（ok / down / unchecked），只影响选中优先级。
+  final String health;
+  final int failCount;
+  final String lastCheckAt;
+
   bool get requiresSpiderJar => api.startsWith('csp_');
+  bool get isDown => health == 'down';
 
   /// 反射调用时用的类名（`csp_Ali` → `Ali`）。
   String get spiderKey => requiresSpiderJar ? api.substring(4) : api;
@@ -342,6 +388,9 @@ class VodSite {
         type: type,
         searchable: searchable,
         quickSearch: quickSearch,
+        health: health,
+        failCount: failCount,
+        lastCheckAt: lastCheckAt,
       );
 }
 

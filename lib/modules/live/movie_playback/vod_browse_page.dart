@@ -66,6 +66,11 @@ class _VodBrowsePageState extends State<VodBrowsePage> {
   bool _busy = false;
   String _error = '';
 
+  /// 自动切换时已经试过的站点：只在同一轮首屏加载里去重，避免 A→B→A 死循环。
+  final Set<String> _triedSiteIds = <String>{};
+  bool _autoSwitching = false;
+  static const int _maxAutoSwitch = 3;
+
   /// 正在为当前站点准备爬虫包（首次打开 csp_ 站点时会下载 jar）。
   ///
   /// 只用于把「转圈」变成「带解释的转圈」：否则用户看到的就是白屏转圈十几
@@ -123,6 +128,7 @@ class _VodBrowsePageState extends State<VodBrowsePage> {
     // 站点 id 可能被复用，新配置下的详情/基线不能沿用旧的。
     VodDetailCache.instance.clear();
     VodHomeStability.instance.clear();
+    _triedSiteIds.clear();
     setState(() {
       _config = next;
       _engine = VodSiteEngine(config: next);
@@ -146,6 +152,7 @@ class _VodBrowsePageState extends State<VodBrowsePage> {
     final next = RemoteConfigService.vod;
     VodDetailCache.instance.clear();
     VodHomeStability.instance.clear();
+    _triedSiteIds.clear();
     setState(() {
       _config = next;
       _engine = VodSiteEngine(config: next);
@@ -171,6 +178,7 @@ class _VodBrowsePageState extends State<VodBrowsePage> {
     final site = _site;
     final engine = _engine;
     if (site == null || engine == null) return;
+    _triedSiteIds.add(site.id);
     // 首次进这个 csp_ 站点时，jar 可能还没预热完，这一步会在原生侧同步下载。
     // 拿它做「准备中」提示的依据：已经有内容（缓存或本次已加载）就不再提示。
     final hasContent = _home != null && !_home!.isEmpty;
@@ -203,17 +211,69 @@ class _VodBrowsePageState extends State<VodBrowsePage> {
       });
     } catch (error) {
       if (!mounted) return;
+      // 只有白屏才自动换站：后台刷新失败时屏幕上还有内容，不该把用户
+      // 正在看的分类换成另一个源。云端标记 down 的站点优先级最低，但
+      // 检测有滞后，全部候选都不可用时会按原顺序兜底试一遍。
+      final blank = _home == null || _home!.isEmpty;
+      if (blank && !_autoSwitching && _triedSiteIds.length < _maxAutoSwitch) {
+        final next = _nextUsableSite(site);
+        if (next != null) {
+          _triedSiteIds.add(next.id);
+          unawaited(_switchToSite(next));
+          return;
+        }
+      }
       setState(() {
         _busy = false;
         _preparing = false;
-        // 刷新失败时保留屏幕上已有的内容，只用错误文案占位空白页——
-        // 网络抖一下就把用户刚看到的分类全清掉，没有任何好处。
         if (_home == null || _home!.isEmpty) {
           _home = null;
-          _error = _messageOf(error);
+          _error = _triedSiteIds.length > 1
+              ? i18n('vod_all_sites_failed',
+                  args: {'count': '${_triedSiteIds.length}'})
+              : _messageOf(error);
         }
       });
     }
+  }
+
+  /// 自动切源候选：先同线路，再其它线路；云端标 down 的排到最后。
+  VodSite? _nextUsableSite(VodSite failed) {
+    final pool = _config.sites
+        .where((site) => site.id != failed.id && !_triedSiteIds.contains(site.id))
+        .toList(growable: false);
+    if (pool.isEmpty) return null;
+    final healthy = pool.where(_config.isSiteUsable).toList(growable: false);
+    final candidates = healthy.isEmpty ? pool : healthy;
+    final sameSource = candidates
+        .where((site) => site.sourceId == failed.sourceId)
+        .toList(growable: false);
+    return (sameSource.isEmpty ? candidates : sameSource).first;
+  }
+
+  Future<void> _switchToSite(VodSite next) async {
+    if (_autoSwitching) return;
+    _autoSwitching = true;
+    // spider 有静态状态，换站前释放旧实例，避免分类缓存串到新站点。
+    final engine = _engine;
+    if (engine != null) {
+      try {
+        await engine.release();
+      } catch (_) {
+        // 释放失败不该挡住自动切换，旧实例会随着引擎一起被替换。
+      }
+    }
+    _autoSwitching = false;
+    if (!mounted) return;
+    setState(() {
+      _site = next;
+      _source = _sourceOfSite(next);
+      _home = null;
+      _page = null;
+      _error = '';
+    });
+    ToastUtil.show(i18n('vod_auto_switched', args: {'site': next.name}));
+    await _loadHome();
   }
 
   Future<void> _loadCategory(String tid, {int page = 1}) async {
@@ -331,6 +391,7 @@ class _VodBrowsePageState extends State<VodBrowsePage> {
     final engine = _engine;
     if (engine != null) await engine.release();
     if (!mounted) return;
+    _triedSiteIds.clear();
     setState(() {
       _source = picked;
       _site = _defaultSiteOf(picked);
@@ -378,6 +439,7 @@ class _VodBrowsePageState extends State<VodBrowsePage> {
     final engine = _engine;
     if (engine != null) await engine.release();
     if (!mounted) return;
+    _triedSiteIds.clear();
     setState(() {
       _site = picked;
       _home = null;

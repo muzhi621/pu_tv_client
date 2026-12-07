@@ -3101,6 +3101,8 @@
   "vod_director": "Director",
   "vod_actor": "Cast",
   "vod_site_empty": "The site returned nothing, it may be dead",
+  "vod_auto_switched": "Previous site failed; switched to: {site}",
+  "vod_all_sites_failed": "Tried {count} sites without success; please pick another source",
   "vod_home_degraded": "The source returned incomplete content; an automatic retry did not help. Switching sites is usually faster",
   "vod_single_line_failed": "This title has only one stream and it is unavailable; switching sites may be faster",
   "vod_list_empty": "Nothing in this category",

@@ -3101,6 +3101,8 @@
   "vod_director": "导演",
   "vod_actor": "主演",
   "vod_site_empty": "站点返回了空内容，可能已失效",
+  "vod_auto_switched": "当前站点失效，已自动切换到：{site}",
+  "vod_all_sites_failed": "已尝试 {count} 个站点仍无法获取内容，请换个线路",
   "vod_home_degraded": "上游返回的内容不完整，已自动重试；仍不完整，换个站点通常更快",
   "vod_single_line_failed": "片源只提供这一条线路，且当前无法播放；换站点可能更快",
   "vod_list_empty": "这个分类下没有内容",
