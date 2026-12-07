@@ -306,10 +306,13 @@ class _VodBrowsePageState extends State<VodBrowsePage> {
   /// 切换线路：释放旧线路的 spider 实例，落到该线路的默认站点，再加载首页。
   Future<void> _pickSource() async {
     final sources = _usableSources;
-    if (sources.length < 2) return;
+    if (sources.isEmpty) return;
+    // 只有一条也让它弹出来：能看见「就这一条」比按钮凭空消失更可排查。
     final picked = await TvDialogUtils.showSelect<VodSource>(
       context: context,
-      title: i18n('vod_pick_source_title'),
+      title: sources.length == 1
+          ? '${i18n('vod_pick_source_title')} · 1'
+          : i18n('vod_pick_source_title'),
       selectedValue: _source,
       items: sources
           .map((source) => TvSelectItem<VodSource>(
@@ -459,7 +462,10 @@ class _VodBrowsePageState extends State<VodBrowsePage> {
   Widget _buildHeader(TvThemeData tvTheme) {
     final site = _site;
     final canPage = _keyword.isNotEmpty || _tid.isNotEmpty;
-    // 只有一条线路时「选线路」是个死按钮，不占位置。
+    // 只要云端下发过线路就把入口摆出来：用户点开能看到「现在到底有几条
+    // 线路」，这本身就是排查「云端勾了多条、电视却只显示一条」的第一手信息。
+    // 之前只有 >1 条才显示，配置没下来时按钮直接消失，用户完全无从判断。
+    final hasSources = _config.sources.isNotEmpty;
     final multiSource = _usableSources.length > 1;
     final sourceName = _source?.name ?? '';
     final heading = [
@@ -470,7 +476,7 @@ class _VodBrowsePageState extends State<VodBrowsePage> {
       padding: EdgeInsets.symmetric(horizontal: _menuInset.ts(context)),
       child: Row(
         children: [
-          if (multiSource) ...[
+          if (hasSources) ...[
             TvButton(
               title: i18n('vod_pick_source'),
               icon: const Icon(Icons.alt_route_rounded),
@@ -490,8 +496,8 @@ class _VodBrowsePageState extends State<VodBrowsePage> {
             size: TvButtonSize.medium,
             fontSize: 22,
             isSecondary: true,
-            // 单线路时它就是第一个按钮，焦点落在它身上；多线路时焦点给「选线路」。
-            autofocus: !multiSource,
+            // 有「选线路」时焦点给第一个按钮；没有时它自己就是第一个。
+            autofocus: !hasSources,
             onTap: _pickSite,
           ),
           SizedBox(width: 18.ts(context)),

@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:pure_live/exports/exports.dart';
 import 'package:pure_live/services/remote_config/remote_config.dart';
+import 'package:package_info_plus/package_info_plus.dart';
 
 /// TVBox 爬虫宿主诊断页。
 ///
@@ -55,6 +56,9 @@ class _VodDiagPageState extends ConsumerState<VodDiagPage> {
   /// 电视上拿不到，只能靠原生侧常驻的这份记录。
   VodCrashReport? _crash;
 
+  /// 当前 APK 版本：截图时必须带上，否则无法判断取证机制是否已包含在这次安装里。
+  String _appVersion = '读取中';
+
   String _output = '';
   bool _busy = false;
 
@@ -71,6 +75,11 @@ class _VodDiagPageState extends ConsumerState<VodDiagPage> {
       _loadCloudConfig();
       _runDiagnostics();
       _loadCrashReport();
+      PackageInfo.fromPlatform().then((info) {
+        if (mounted) setState(() => _appVersion = '${info.version}+${info.buildNumber}');
+      }).catchError((_) {
+        if (mounted) setState(() => _appVersion = '未知');
+      });
     });
   }
 
@@ -969,6 +978,8 @@ class _VodDiagPageState extends ConsumerState<VodDiagPage> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
+        _line(tvTheme, '当前版本', _appVersion),
+        SizedBox(height: 6.ts(context)),
         _line(tvTheme, '最后动作', stage.isEmpty ? '暂无记录' : _readableStage(stage)),
         SizedBox(height: 6.ts(context)),
         Text(

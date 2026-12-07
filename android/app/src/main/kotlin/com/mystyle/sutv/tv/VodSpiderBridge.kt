@@ -84,8 +84,23 @@ internal class VodSpiderBridge(
         /** 崩溃守卫全进程只装一次：DefaultUncaughtExceptionHandler 是全局的。 */
         private val crashGuardInstalled = java.util.concurrent.atomic.AtomicBoolean(false)
 
+        /** 当前由我们安装的处理器；Flutter/其他库可能覆盖默认值，需按身份复核。 */
+        @Volatile
+        private var installedHandler: Thread.UncaughtExceptionHandler? = null
+
         /** 已吞掉的 jar 后台异常次数，用于给「无限吞」兜底。 */
         private val swallowedCrashes = java.util.concurrent.atomic.AtomicInteger(0)
+
+        /**
+         * 「刚调过 spider」的时间窗。加固 jar 解密后的真实类名不一定带
+         * com.github.catvod / com.fongmi / com.wex 前缀（实测扫码登录会直接
+         * 退出，说明异常栈很可能压根不匹配这份白名单），所以改成按时间窗
+         * 判断：只要最近 3 分钟内有 spider 调用，后台线程的异常一并吞掉并
+         * 记全堆栈。主线程异常仍交回系统，避免 Flutter 处于半死状态。
+         */
+        private const val SPIDER_WINDOW_MS = 180_000L
+        private val spiderWindowUntil = java.util.concurrent.atomic.AtomicLong(0L)
+        private val spiderStage = java.util.concurrent.atomic.AtomicReference("")
 
         /**
          * 非凭证键的回显上限。
@@ -305,24 +320,47 @@ internal class VodSpiderBridge(
     private fun installJarCrashGuard(context: Context) {
         if (!crashGuardInstalled.compareAndSet(false, true)) return
         val previous = Thread.getDefaultUncaughtExceptionHandler()
-        Thread.setDefaultUncaughtExceptionHandler { thread, error ->
+        val handler = Thread.UncaughtExceptionHandler { thread, error ->
             val fromJar = error.stackTrace.any { frame ->
                 frame.className.startsWith("com.github.catvod") ||
                     frame.className.startsWith("com.fongmi") ||
                     frame.className.startsWith("com.wex")
             }
-            runCatching { appendCrashLog(context, thread, error, fromJar) }
+            val inSpiderWindow = System.currentTimeMillis() < spiderWindowUntil.get()
             val isMain = thread === Looper.getMainLooper().thread
             // 连续拦截上限：真遇到内存耗尽这类每次都抛的错误，吞掉只会让
             // 进程反复在坏状态里打转，交回默认处理让系统回收更干净。
-            val canSwallow = fromJar && !isMain && swallowedCrashes.incrementAndGet() <= 5
+            val canSwallow = !isMain && (fromJar || inSpiderWindow)
+                && swallowedCrashes.incrementAndGet() <= 30
+            runCatching { appendCrashLog(context, thread, error, fromJar, inSpiderWindow, canSwallow) }
             if (canSwallow) {
-                Log.e(TAG, "jar 后台线程异常已拦截（进程继续运行）", error)
+                Log.e(TAG, "spider 后台线程异常已拦截（进程继续运行）", error)
             } else {
                 previous?.uncaughtException(thread, error)
                     ?: throw error
             }
         }
+        installedHandler = handler
+        Thread.setDefaultUncaughtExceptionHandler(handler)
+
+        // System.exit / finishAffinity 这类主动退出不会产生 Java 异常，
+        // 只有 shutdown hook 能留下「退出时正在做什么」。
+        runCatching {
+            Runtime.getRuntime().addShutdownHook(Thread {
+                runCatching { noteStage("shutdown @${spiderStage.get()}") }
+            })
+        }
+    }
+
+    /**
+     * Flutter 初始化会替换默认异常处理器，装一次不一定留得住。每次 channel
+     * 调用前按身份复核，发现被覆盖就把当前处理器串到我们后面重新装上。
+     */
+    private fun ensureCrashGuard() {
+        val current = Thread.getDefaultUncaughtExceptionHandler()
+        if (current === installedHandler) return
+        crashGuardInstalled.set(false)
+        installJarCrashGuard(context)
     }
 
     /** 覆盖写一行「最后动作」，每秒最多几次，开销可以忽略。 */
@@ -337,12 +375,21 @@ internal class VodSpiderBridge(
         return File(dir, name)
     }
 
-    private fun appendCrashLog(context: Context, thread: Thread, error: Throwable, fromJar: Boolean) {
+    private fun appendCrashLog(
+        context: Context,
+        thread: Thread,
+        error: Throwable,
+        fromJar: Boolean,
+        inSpiderWindow: Boolean,
+        swallowed: Boolean,
+    ) {
         val writer = java.io.StringWriter()
         runCatching { error.printStackTrace(java.io.PrintWriter(writer)) }
         val stamp = java.text.SimpleDateFormat("MM-dd HH:mm:ss", java.util.Locale.US)
             .format(java.util.Date())
-        val header = "==== $stamp thread=${thread.name} fromJar=$fromJar\n"
+        val header = "==== $stamp thread=${thread.name} fromJar=$fromJar" +
+            " spiderWindow=$inSpiderWindow swallowed=$swallowed" +
+            " stage=${spiderStage.get()}\n"
         val file = diagFile("crash.log")
         // 只留最近一次（上限 64KB）：电视上没人会滚动几百行日志，而
         // 每次复现都从干净的一段开始读最省事。
@@ -423,6 +470,9 @@ internal class VodSpiderBridge(
             } else {
                 call.method
             }
+            ensureCrashGuard()
+            spiderStage.set(stageLabel)
+            spiderWindowUntil.set(System.currentTimeMillis() + SPIDER_WINDOW_MS)
             noteStage("$stageLabel begin")
             try {
                 // 同一 siteKey 的 prepareSite 必须串行：4 线程池会让两个并发 prepare
