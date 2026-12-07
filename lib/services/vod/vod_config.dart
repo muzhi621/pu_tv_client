@@ -16,6 +16,7 @@ class VodConfig {
     this.sourceIds = const <String>[],
     this.siteIds = const <String>[],
     this.defaultSiteId = '',
+    this.defaultSourceId = '',
     this.lockLibrary = false,
     this.libraryRevision = 0,
   });
@@ -33,6 +34,7 @@ class VodConfig {
       // 在下发列表里，这里仍按 id 找一次，找不到就回退第一个站点——老配置
       // 没有这个字段，行为与升级前完全一致。
       defaultSiteId: _str(raw['defaultSiteId']),
+      defaultSourceId: _str(raw['defaultSourceId']),
       lockLibrary: raw['lockLibrary'] == true,
       libraryRevision: raw['libraryRevision'] is int ? raw['libraryRevision'] as int : 0,
     );
@@ -55,6 +57,10 @@ class VodConfig {
   /// 云端指定的默认站点 id；空 = 没有指定。
   final String defaultSiteId;
 
+  /// 云端指定的默认线路（源）id；空 = 跟随默认站点所属线路。
+  /// 服务端展开时已校验它确实有站点，这里仍只取实际有站点的线路。
+  final String defaultSourceId;
+
   /// true 表示这台设备锁定了库快照，云端再改资源库不影响它。
   final bool lockLibrary;
   final int libraryRevision;
@@ -76,6 +82,33 @@ class VodConfig {
       }
     }
     return pool.first;
+  }
+
+  /// 打开影音时的首屏线路。
+  ///
+  /// 优先级：云端 defaultSourceId → 默认站点所属线路 → 第一条有站点的线路。
+  /// 空线路（给这台设备没下发任何站点）不会被选中，否则用户会进到一片空白。
+  VodSource? get preferredSource {
+    final pool = usableSources;
+    if (pool.isEmpty) return null;
+    if (defaultSourceId.isNotEmpty) {
+      for (final source in pool) {
+        if (source.id == defaultSourceId) return source;
+      }
+    }
+    final site = preferredSite;
+    if (site != null) {
+      for (final source in pool) {
+        if (source.id == site.sourceId) return source;
+      }
+    }
+    return pool.first;
+  }
+
+  /// 有站点的线路。整源勾选已由服务端全量下发；这里只挡空线路。
+  List<VodSource> get usableSources {
+    final withSites = sites.map((site) => site.sourceId).toSet();
+    return sources.where((source) => withSites.contains(source.id)).toList(growable: false);
   }
 
   /// 云端定时检测的结论只用来「优先选谁」，不用来删除记录：

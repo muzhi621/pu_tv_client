@@ -289,6 +289,44 @@ void main() {
       expect(config.defaultSiteFor(_emptySource()), isNull);
     });
   });
+
+  group('默认线路', () {
+    VodConfig build({String defaultSource = '', String defaultSite = ''}) =>
+        VodConfig.fromSection(<String, dynamic>{
+          'defaultSourceId': defaultSource,
+          'defaultSiteId': defaultSite,
+          'sources': <Map<String, dynamic>>[
+            _source(id: 'src1', name: '线路一'),
+            _source(id: 'src2', name: '线路二'),
+            _source(id: 'src3', name: '空线路'),
+          ],
+          'sites': <Map<String, dynamic>>[
+            _site(id: 'src1:a', sourceId: 'src1', key: 'a', name: 'A'),
+            _site(id: 'src2:b', sourceId: 'src2', key: 'b', name: 'B'),
+          ],
+        });
+
+    test('defaultSourceId 解析并在有站点的线路里选中', () {
+      final config = build(defaultSource: 'src2');
+      expect(config.defaultSourceId, 'src2');
+      expect(config.preferredSource?.id, 'src2');
+    });
+
+    test('没有默认线路时跟随默认站点所属线路', () {
+      final config = build(defaultSite: 'src2:b');
+      expect(config.preferredSource?.id, 'src2');
+    });
+
+    test('默认线路指向空线路时忽略，回退默认站点所属线路', () {
+      final config = build(defaultSource: 'src3', defaultSite: 'src1:a');
+      expect(config.usableSources.map((s) => s.id), ['src1', 'src2']);
+      expect(config.preferredSource?.id, 'src1');
+    });
+
+    test('都没有指定时用第一条有站点的线路', () {
+      expect(build().preferredSource?.id, 'src1');
+    });
+  });
 }
 
 /// 没有任何站点的源：用于验证 `defaultSiteFor` 不抛越界。

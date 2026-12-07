@@ -85,20 +85,13 @@ class _VodBrowsePageState extends State<VodBrowsePage> {
     super.initState();
     _config = RemoteConfigService.vod;
     _engine = VodSiteEngine(config: _config);
-    // 云端可以指定「默认站点」；没指定时仍是第一个站点（与升级前一致）。
-    // 从播放器切站点进来时，用户选的那个站点优先于云端默认。
+    // 云端可指定「默认线路 + 默认站点」；从播放器切站点进来时，用户显式
+    // 选的站点优先于云端默认。
     final pending = VodBrowsePage.pendingSiteId;
     VodBrowsePage.pendingSiteId = null;
-    if (pending != null) {
-      for (final site in _config.sites) {
-        if (site.id == pending) {
-          _site = site;
-          break;
-        }
-      }
-    }
-    _site ??= _config.preferredSite;
-    _source = _sourceOfSite(_site);
+    final placement = _initialPlacement(preferredSiteId: pending);
+    _source = placement.$1;
+    _site = placement.$2;
     if (_site != null) {
       // 先用上一次的首页把画面铺满，再去后台刷新。
       // 之前这里每次都从 `_home = null` 开始，于是「返回首页 / 再进影音板块」
@@ -129,12 +122,16 @@ class _VodBrowsePageState extends State<VodBrowsePage> {
     VodDetailCache.instance.clear();
     VodHomeStability.instance.clear();
     _triedSiteIds.clear();
+    // 用新配置算落点：配置刷新时回到云端默认线路/站点（用户没手动切过）。
+    final nextSource = next.preferredSource;
+    final nextSite = nextSource != null
+        ? next.defaultSiteFor(nextSource)
+        : next.preferredSite;
     setState(() {
       _config = next;
       _engine = VodSiteEngine(config: next);
-      // 配置刷新时也回到云端默认站点：用户没手动切过站点，就该按最新下发走。
-      _site = next.preferredSite;
-      _source = _sourceOfSite(_site);
+      _source = nextSource ?? _sourceOfSite(nextSite);
+      _site = nextSite;
       _home = null;
       _page = null;
       _error = '';
@@ -153,11 +150,15 @@ class _VodBrowsePageState extends State<VodBrowsePage> {
     VodDetailCache.instance.clear();
     VodHomeStability.instance.clear();
     _triedSiteIds.clear();
+    final nextSource = next.preferredSource;
+    final nextSite = nextSource != null
+        ? next.defaultSiteFor(nextSource)
+        : next.preferredSite;
     setState(() {
       _config = next;
       _engine = VodSiteEngine(config: next);
-      _site = next.preferredSite;
-      _source = _sourceOfSite(_site);
+      _source = nextSource ?? _sourceOfSite(nextSite);
+      _site = nextSite;
       // 站点可能整个换掉，旧的首页内容不能留：否则会短暂把上一个源的海报
       // 铺在新站点名下。
       _home = null;
@@ -340,6 +341,23 @@ class _VodBrowsePageState extends State<VodBrowsePage> {
     }
   }
 
+  /// 首屏落点：先定线路，再在该线路内定站点。
+  ///
+  /// 顺序必须是「线路 → 站点」而不是反过来：多线路时全局默认站点可能属于
+  /// 另一条线路，先按它定线路就会越过云端指定的 defaultSourceId。
+  /// [preferredSiteId] 是从播放器切站点进来时用户显式选的站点，优先级最高。
+  (VodSource?, VodSite?) _initialPlacement({String? preferredSiteId}) {
+    if (preferredSiteId != null && preferredSiteId.isNotEmpty) {
+      for (final site in _config.sites) {
+        if (site.id == preferredSiteId) return (_sourceOfSite(site), site);
+      }
+    }
+    final source = _config.preferredSource;
+    if (source != null) return (source, _config.defaultSiteFor(source));
+    final site = _config.preferredSite;
+    return (_sourceOfSite(site), site);
+  }
+
   /// 站点属于哪条线路；找不到（老配置没有 sources）时返回 null。
   VodSource? _sourceOfSite(VodSite? site) {
     if (site == null) return null;
@@ -353,15 +371,8 @@ class _VodBrowsePageState extends State<VodBrowsePage> {
   VodSite? _defaultSiteOf(VodSource source) => _config.defaultSiteFor(source);
 
   /// 有站点的线路。没有站点的源切过去只会是一片空白，直接不列。
-  List<VodSource> get _usableSources {
-    final bySource = <String, int>{};
-    for (final site in _config.sites) {
-      bySource[site.sourceId] = (bySource[site.sourceId] ?? 0) + 1;
-    }
-    return _config.sources
-        .where((source) => (bySource[source.id] ?? 0) > 0)
-        .toList(growable: false);
-  }
+  /// 与 [VodConfig.preferredSource] 共用同一份过滤规则，避免两处漂移。
+  List<VodSource> get _usableSources => _config.usableSources;
 
   /// 切换线路：释放旧线路的 spider 实例，落到该线路的默认站点，再加载首页。
   Future<void> _pickSource() async {
