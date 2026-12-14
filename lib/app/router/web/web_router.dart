@@ -19,6 +19,9 @@ class WebRemoteRouter {
   /// Import, export and backup sync
   static const String sync = '/#/sync';
 
+  /// TVBox 网盘登录配置（扫码闪退时从手机/电脑写入 Cookie）
+  static const String panConfig = '/#/pan';
+
   /// Log viewer and download
   static const String log = '/#/log';
 

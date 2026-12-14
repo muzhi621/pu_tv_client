@@ -16,6 +16,7 @@ const IptvRemoteView = () => import('./views/IptvRemote.vue')
 const ProxyRemoteView = () => import('./views/ProxyRemote.vue')
 const TagRemoteView = () => import('./views/TagRemote.vue')
 const DonateView = () => import('./views/Donate.vue')
+const PanRemoteView = () => import('./views/PanRemote.vue')
 const routes = [
   {
     path: '/',
@@ -87,6 +88,11 @@ const routes = [
     path: '/donate',
     component: DonateView,
     meta: { title: '开发者捐赠支持' }
+  },
+  {
+    path: '/pan',
+    component: PanRemoteView,
+    meta: { title: '网盘登录配置' }
   },
   {
     path: '/:pathMatch(.*)*',

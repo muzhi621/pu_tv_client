@@ -38,7 +38,7 @@
 
 <script setup>
 import { ref, onMounted } from 'vue'
-import { Link as LinkIcon, Search as SearchIcon, Key as KeyIcon, Tv as TvIcon, Globe as GlobeIcon, EyeOff as EyeOffIcon, RefreshCw as RefreshIcon, ChevronRight as ChevronRightIcon, Info as InfoIcon, FileText as FileTextIcon, Heart as HeartIcon, Tag as TagIcon } from 'lucide-vue-next'
+import { Link as LinkIcon, Search as SearchIcon, Key as KeyIcon, Tv as TvIcon, Globe as GlobeIcon, EyeOff as EyeOffIcon, RefreshCw as RefreshIcon, ChevronRight as ChevronRightIcon, Info as InfoIcon, FileText as FileTextIcon, Heart as HeartIcon, Tag as TagIcon, Cloud as CloudIcon } from 'lucide-vue-next'
 import { api } from '@/services/api.js'
 
 const serverOnline = ref(false)
@@ -94,6 +94,15 @@ const groupList = [
     label: '账户凭证',
     gridClass: 'grid grid-cols-1 md:grid-cols-2',
     menuList: [
+      {
+        path: '/pan',
+        title: '网盘登录配置',
+        desc: '夸克 / UC / 百度 / 瓜子，扫码闪退时改用网页写入',
+        icon: CloudIcon,
+        iconBgClass: 'bg-sky-500/10 text-sky-500',
+        colClass: 'md:col-span-2',
+        descShowClass: 'hidden sm:block'
+      },
       {
         path: '/cookie',
         title: '各平台 Cookie 管理',

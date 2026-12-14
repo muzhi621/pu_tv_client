@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:dpad/dpad.dart';
 import 'package:pure_live/exports/exports.dart';
+import 'package:pure_live/app/router/web/web_router.dart';
 import 'package:pure_live/modules/live/movie_playback/vod_detail_page.dart';
 import 'package:pure_live/services/remote_config/remote_config.dart';
 import 'package:pure_live/services/vod/vod_detail_cache.dart';
@@ -127,12 +128,18 @@ class _VodBrowsePageState extends State<VodBrowsePage> {
     final nextSite = nextSource != null
         ? next.defaultSiteFor(nextSource)
         : next.preferredSite;
+    // clear() 只丢内存基线，落盘副本还在：先把它铺回来，后台刷新期间
+    // 用户看到的是上一版内容，不是空屏转圈。
+    final nextEngine = VodSiteEngine(config: next);
+    final cached = nextSite == null
+        ? null
+        : VodHomeStability.instance.peek(nextEngine.cacheKey(nextSite));
     setState(() {
       _config = next;
-      _engine = VodSiteEngine(config: next);
+      _engine = nextEngine;
       _source = nextSource ?? _sourceOfSite(nextSite);
       _site = nextSite;
-      _home = null;
+      _home = (cached != null && !cached.isEmpty) ? cached : null;
       _page = null;
       _error = '';
     });
@@ -154,14 +161,18 @@ class _VodBrowsePageState extends State<VodBrowsePage> {
     final nextSite = nextSource != null
         ? next.defaultSiteFor(nextSource)
         : next.preferredSite;
+    final nextEngine = VodSiteEngine(config: next);
+    final cached = nextSite == null
+        ? null
+        : VodHomeStability.instance.peek(nextEngine.cacheKey(nextSite));
     setState(() {
       _config = next;
-      _engine = VodSiteEngine(config: next);
+      _engine = nextEngine;
       _source = nextSource ?? _sourceOfSite(nextSite);
       _site = nextSite;
-      // 站点可能整个换掉，旧的首页内容不能留：否则会短暂把上一个源的海报
-      // 铺在新站点名下。
-      _home = null;
+      // 只铺「同一站点键」的落盘首页；键变了（站点整个换掉）就不铺，
+      // 否则会短暂把上一个源的海报挂在新站点名下。
+      _home = (cached != null && !cached.isEmpty) ? cached : null;
       _page = null;
       _syncing = false;
       _error = '';
@@ -444,9 +455,13 @@ class _VodBrowsePageState extends State<VodBrowsePage> {
           .toList(),
     );
     if (picked == null || !mounted || picked.id == _site?.id) return;
-    // 换站必须释放旧实例：spider 是静态状态，两个站点共用一个 jar 时残留的
-    // 分类缓存会串到新站点上。串行 await，避免新站点在自己的 init 之前就
-    // 被旧实例的 release 连带清掉。
+    await _activateSite(picked);
+  }
+
+  /// 换站必须释放旧实例：spider 是静态状态，两个站点共用一个 jar 时残留的
+  /// 分类缓存会串到新站点上。串行 await，避免新站点在自己的 init 之前就
+  /// 被旧实例的 release 连带清掉。选站点与「电视端扫码登录」共用这一步。
+  Future<void> _activateSite(VodSite picked) async {
     final engine = _engine;
     if (engine != null) await engine.release();
     if (!mounted) return;
@@ -457,6 +472,99 @@ class _VodBrowsePageState extends State<VodBrowsePage> {
       _page = null;
     });
     await _loadHome();
+  }
+
+  /// 电视端原生扫码登录：保留配置中心站点这条老路做双保险。
+  ///
+  /// 只在云端下发的站点里找名字带「配置 / 网盘」的条目，不硬编码站点 id：
+  /// 配置中心本来就是资源库里的一条 TVBox 站点，名字由配置作者决定。
+  /// 找到后仍走普通换站流程，用户再从分类进入网盘、看 jar 自己生成的二维码。
+  Future<void> _openPanQrLogin() async {
+    final candidates = _config.sites
+        .where((site) => site.name.contains('配置') || site.name.contains('网盘'))
+        .toList(growable: false);
+    if (candidates.isEmpty) {
+      if (!mounted) return;
+      await TvDialogUtils.show<void>(
+        context: context,
+        builder: (dialogContext) => TvDialog(
+          title: i18n('vod_tv_scan_login'),
+          cancelText: i18n('ui_cancel'),
+          onCancel: () => Navigator.of(dialogContext).pop(),
+          child: Text(
+            i18n('vod_tv_scan_no_site'),
+            style: AppTextStyles.t16.copyWith(
+              color: dialogContext.tvTheme.secondaryTextColor,
+              height: 1.5,
+            ),
+          ),
+        ),
+      );
+      return;
+    }
+    final picked = await TvDialogUtils.showSelect<VodSite>(
+      context: context,
+      title: i18n('vod_tv_scan_pick_title'),
+      selectedValue: _site,
+      items: candidates
+          .map((site) => TvSelectItem<VodSite>(
+                title: site.name,
+                value: site,
+                subtitle: site.requiresSpiderJar ? site.spiderKey : site.api,
+              ))
+          .toList(),
+    );
+    if (picked == null || !mounted || picked.id == _site?.id) return;
+    await _activateSite(picked);
+  }
+
+  /// 手机 / 电脑扫码远程配置网盘凭证。
+  ///
+  /// 配置中心里的扫码登录是加固 jar 的行为，部分盒子会直接退出进程；这里
+  /// 只显示局域网网页地址，实际的 Cookie 填在手机/电脑浏览器里，写入走
+  /// 宿主的 applyPrefs，不再触发电视上的扫码动作。
+  Future<void> _remotePanConfig() async {
+    // 两条路放在同一个弹窗里：手机/电脑扫码是可靠的默认路径，电视端原配置
+    // 中心扫码保留为双保险（它在部分盒子上会闪退，所以不作首选、也不删）。
+    final useTvScan = await TvDialogUtils.show<bool>(
+      context: context,
+      builder: (dialogContext) {
+        final dialogTheme = dialogContext.tvTheme;
+        return TvDialog(
+          title: i18n('vod_remote_pan_config_title'),
+          confirmText: i18n('vod_tv_scan_login'),
+          cancelText: i18n('ui_cancel'),
+          onConfirm: () => Navigator.of(dialogContext).pop(true),
+          onCancel: () => Navigator.of(dialogContext).pop(false),
+          width: 720,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              RemoteSyncQrCard(width: 320, route: WebRemoteRouter.panConfig),
+              SizedBox(height: 18.ts(dialogContext)),
+              Text(
+                i18n('vod_remote_pan_config_hint'),
+                textAlign: TextAlign.center,
+                style: AppTextStyles.t16.copyWith(
+                  color: dialogTheme.secondaryTextColor,
+                  height: 1.5,
+                ),
+              ),
+              SizedBox(height: 12.ts(dialogContext)),
+              Text(
+                i18n('vod_tv_scan_hint'),
+                textAlign: TextAlign.center,
+                style: AppTextStyles.t14.copyWith(
+                  color: dialogTheme.secondaryTextColor,
+                  height: 1.5,
+                ),
+              ),
+            ],
+          ),
+        );
+      },
+    );
+    if (useTvScan == true && mounted) await _openPanQrLogin();
   }
 
   void _openDetail(VodItem item) {
@@ -572,6 +680,16 @@ class _VodBrowsePageState extends State<VodBrowsePage> {
             // 有「选线路」时焦点给第一个按钮；没有时它自己就是第一个。
             autofocus: !hasSources,
             onTap: _pickSite,
+          ),
+          SizedBox(width: 18.ts(context)),
+          TvButton(
+            title: i18n('vod_remote_pan_config'),
+            icon: const Icon(Icons.cloud_outlined),
+            iconPosition: TvIconPosition.left,
+            size: TvButtonSize.medium,
+            fontSize: 22,
+            isSecondary: true,
+            onTap: _remotePanConfig,
           ),
           SizedBox(width: 18.ts(context)),
           TvButton(

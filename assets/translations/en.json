@@ -3131,5 +3131,12 @@
   "decoder_sw": "Software decode",
   "decoder_reenter_hint": "Decoder switched",
   "vod_diag_entry": "Diagnostics",
-  "vod_no_home_items": "This site has no home recommendations. Pick a category above."
+  "vod_no_home_items": "This site has no home recommendations. Pick a category above.",
+  "vod_remote_pan_config": "Pan login",
+  "vod_remote_pan_config_title": "Configure pan login on phone / PC",
+  "vod_remote_pan_config_hint": "Scan the code with your phone or computer and paste the pan Cookie in the web page. No QR login is needed on the TV - scanning inside the config site can kill the app on some boxes.",
+  "vod_tv_scan_login": "TV QR login",
+  "vod_tv_scan_hint": "The original config-site QR login is still available as a fallback; on some boxes it can kill the app, so prefer the web page.",
+  "vod_tv_scan_pick_title": "Pick the pan config site",
+  "vod_tv_scan_no_site": "No config site was found in the cloud list. Use \"Pick site\" to switch to the config site first, then open a pan category to scan."
 }
