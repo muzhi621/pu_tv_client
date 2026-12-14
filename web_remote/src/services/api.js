@@ -219,5 +219,16 @@ export const api = {
   },
   getVersion() {
     return httpGet('/api/version')
+  },
+  // TVBox 加固 jar 的网盘凭证：配置中心在电视上扫码会闪退，网页直接写
+  // jar 的 prefs 是唯一可靠的输入路径。返回只含长度，不含 Cookie 明文。
+  getPanCredentials() {
+    return httpGet('/api/pan/credentials')
+  },
+  savePanCredential(provider, cookie) {
+    return httpPostJson('/api/pan/credentials', { provider, cookie })
+  },
+  clearPanCredential(provider) {
+    return httpPostJson('/api/pan/credentials', { provider, clear: true })
   }
 }

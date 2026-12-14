@@ -13,6 +13,7 @@ import 'package:pure_live/services/tag_management/tag_management_controller.dart
 import 'package:pure_live/services/proxy_settings/proxy_settings_controller.dart';
 import 'package:pure_live/services/proxy_settings/proxy_settings_model.dart';
 import 'package:pure_live/services/iptv_settings/iptv_settings_controller.dart';
+import 'package:pure_live/services/vod/pan_config_service.dart';
 import 'package:pure_live/platforms/sites.dart';
 import 'package:pure_live/app/bootstrap/app_navigator.dart';
 import 'package:pure_live/domains/device/models/server_state.dart';
@@ -811,6 +812,29 @@ class TvRemoteReceiver extends _$TvRemoteReceiver {
       Log.clearAllDebugLogs();
       _addLog('Log cleared', color: Colors.orange);
       return _ok(res, msg: i18n('remote_clear_success'));
+    });
+
+    // 网盘凭证：配置中心的扫码登录在部分盒子上会直接退出进程，加固 jar
+    // 内部拿不到源码；手机/电脑网页直接写 jar prefs 是可靠的绕过路径。
+    _app!.get('/api/pan/credentials', (req, res) async {
+      return _ok(res, data: <String, dynamic>{
+        // 先读 jar 实时值：电视端扫码登录写进去的 Cookie 也要能被网页看到。
+        'providers': await PanConfigService.list(),
+      });
+    });
+
+    _app!.post('/api/pan/credentials', (req, res) async {
+      final body = await req.body as Map<String, dynamic>?;
+      if (body == null) return _fail(res, msg: i18n('remote_bad_request'));
+      final provider = (body['provider'] ?? '').toString().trim();
+      final clear = body['clear'] == true || body['clear'] == 'true';
+      final saved = clear
+          ? await PanConfigService.clear(provider)
+          : await PanConfigService.save(
+              provider, (body['cookie'] ?? '').toString());
+      if (!saved) return _fail(res, msg: i18n('remote_bad_request'));
+      _addLog('Pan credential ${clear ? 'cleared' : 'updated'}: $provider');
+      return _ok(res, msg: i18n('ui_saved'));
     });
   }
 

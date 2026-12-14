@@ -21,6 +21,17 @@ VodHome _home({int categories = 3, bool items = true}) => VodHome(
       items: items ? const [VodItem(id: '1', name: '片')] : const <VodItem>[],
     );
 
+/// 模拟「进程重启」：新实例、空内存，但落盘存储还在。
+class _MemoryHomeStore implements VodHomeStore {
+  final Map<String, String> data = <String, String>{};
+
+  @override
+  String? read(String key) => data[key];
+
+  @override
+  void write(String key, String value) => data[key] = value;
+}
+
 void main() {
   Map<String, dynamic> load(String locale) =>
       jsonDecode(File('assets/translations/$locale.json').readAsStringSync())
@@ -159,6 +170,41 @@ void main() {
       expect(calls, 1);
       gate.complete(_home());
       await Future.wait([first, second]);
+    });
+
+    test('冷启动后仍能从落盘缓存先铺首页', () async {
+      var now = DateTime(2026, 12, 14, 10);
+      final store = _MemoryHomeStore();
+      final first = VodHomeStability.forTest(now: () => now, store: store);
+      await first.load('cold', () async => _home());
+      expect(store.data.isNotEmpty, isTrue, reason: '健康首页没有落盘');
+
+      now = now.add(const Duration(hours: 1));
+      final restarted = VodHomeStability.forTest(now: () => now, store: store);
+      final cached = restarted.peek('cold');
+      expect(cached, isNotNull, reason: '冷启动拿不到上次首页，又要从空屏转圈');
+      expect(cached!.categories.length, 3);
+      expect(restarted.peek('cold'), isNotNull, reason: '回填内存后应能重复读取');
+    });
+
+    test('落盘缓存过期后不再铺屏', () async {
+      var now = DateTime(2026, 12, 14, 10);
+      final store = _MemoryHomeStore();
+      final first = VodHomeStability.forTest(now: () => now, store: store);
+      await first.load('stale', () async => _home());
+
+      now = now.add(const Duration(hours: 25));
+      final restarted = VodHomeStability.forTest(now: () => now, store: store);
+      expect(restarted.peek('stale'), isNull, reason: '过期首页不该继续铺屏');
+    });
+
+    test('残缺首页不落盘，冷启动不会铺空内容', () async {
+      final store = _MemoryHomeStore();
+      final first = VodHomeStability.forTest(store: store);
+      await first.load('bad', () async => _home(categories: 0, items: false));
+      expect(store.data.isEmpty, isTrue, reason: '残缺结果不该写进落盘缓存');
+      final restarted = VodHomeStability.forTest(store: store);
+      expect(restarted.peek('bad'), isNull);
     });
   });
 }

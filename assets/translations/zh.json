@@ -3131,5 +3131,12 @@
   "decoder_sw": "软件解码",
   "decoder_reenter_hint": "解码方式已切换",
   "vod_diag_entry": "诊断",
-  "vod_no_home_items": "该站点首页没有推荐内容，请从上方分类进入。"
+  "vod_no_home_items": "该站点首页没有推荐内容，请从上方分类进入。",
+  "vod_remote_pan_config": "配置网盘",
+  "vod_remote_pan_config_title": "手机 / 电脑配置网盘登录",
+  "vod_remote_pan_config_hint": "用手机或电脑扫描二维码，在网页里填写网盘 Cookie。电视端不需要再扫码——配置中心的扫码在部分盒子上会直接退出程序。",
+  "vod_tv_scan_login": "电视端扫码登录",
+  "vod_tv_scan_hint": "仍可用电视端原配置中心扫码登录（双保险）；部分盒子扫码会闪退，优先用网页方式。",
+  "vod_tv_scan_pick_title": "选择网盘配置中心",
+  "vod_tv_scan_no_site": "云端站点里没有找到「配置中心」。请先用「选站点」切到配置中心站点，再从分类进入网盘扫码登录。"
 }
