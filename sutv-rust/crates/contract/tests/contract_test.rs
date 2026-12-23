@@ -4,8 +4,7 @@ use serde_json::{Value, json};
 use sutv_contract::*;
 
 fn seed_json() -> Value {
-    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../../../pure_live_tv_cloud/config/seed.json");
+    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/seed_source.json");
     let raw = std::fs::read_to_string(path).expect("seed.json should be readable");
     serde_json::from_str(&raw).expect("seed.json should be valid JSON")
 }
