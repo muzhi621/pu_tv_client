@@ -1,0 +1,25 @@
+[package]
+name = "sutv_bridge"
+description = "Stable C ABI / JNI bridge for SUTV core crates"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[features]
+jni = ["dep:jni"]
+
+[dependencies]
+sutv_contract.workspace = true
+sutv_iptv.workspace = true
+sutv_vod.workspace = true
+sutv_settings.workspace = true
+serde_json.workspace = true
+jni = { version = "0.21", optional = true }

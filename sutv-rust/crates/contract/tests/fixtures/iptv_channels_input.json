@@ -1,0 +1,26 @@
+{
+  "schemaVersion": 1,
+  "sections": {
+    "iptv": {
+      "channels": [
+        {
+          "group": "央视",
+          "name": "CCTV1",
+          "url": "http://live.example.com/1.m3u8"
+        },
+        {
+          "name": "dup",
+          "url": "http://live.example.com/1.m3u8"
+        },
+        {
+          "name": "bad",
+          "url": "javascript:alert(1)"
+        },
+        {
+          "name": "rtmp",
+          "url": "rtmp://live.example.com/a"
+        }
+      ]
+    }
+  }
+}

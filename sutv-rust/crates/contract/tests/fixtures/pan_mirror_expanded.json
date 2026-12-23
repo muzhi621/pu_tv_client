@@ -1,0 +1,59 @@
+{
+  "accountIds": [],
+  "entries": [
+    {
+      "key": "wx_uc_cookie",
+      "value": "sid=uc"
+    },
+    {
+      "key": "wx_quark_cookie",
+      "value": "__pus"
+    },
+    {
+      "key": "wx_guazi_token",
+      "value": "t=1"
+    }
+  ],
+  "managed": true,
+  "prefsFile": "NewWxovFw_preferences.xml",
+  "targets": [
+    {
+      "entries": [
+        {
+          "key": "wx_uc_cookie",
+          "value": "sid=uc"
+        },
+        {
+          "key": "wx_quark_cookie",
+          "value": "__pus"
+        },
+        {
+          "key": "wx_guazi_token",
+          "value": "t=1"
+        }
+      ],
+      "prefsFile": "NewWxovFw_preferences.xml"
+    },
+    {
+      "entries": [
+        {
+          "key": "wex_ucpan_cookie",
+          "value": "sid=uc"
+        },
+        {
+          "key": "pan_credential_ucpan",
+          "value": "{\"a\":\"ucpan\"}"
+        },
+        {
+          "key": "wex_uc_cookie",
+          "value": "sid=uc"
+        },
+        {
+          "key": "pan_credential_uc",
+          "value": "{\"a\":\"uc\"}"
+        }
+      ],
+      "prefsFile": "NewWexFnw_preferences.xml"
+    }
+  ]
+}

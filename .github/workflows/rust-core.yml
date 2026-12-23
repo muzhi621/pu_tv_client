@@ -1,0 +1,42 @@
+name: SUTV Rust Core
+
+on:
+  push:
+    paths:
+      - 'sutv-rust/**'
+  pull_request:
+    paths:
+      - 'sutv-rust/**'
+  workflow_dispatch:
+
+jobs:
+  quality-gate:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: sutv-rust
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: sutv-rust
+
+      - name: Format check
+        run: cargo fmt --all -- --check
+
+      - name: Check
+        run: cargo check --workspace --all-targets --locked
+
+      - name: Clippy
+        run: cargo clippy --workspace --all-targets -- -D warnings
+
+      - name: JNI bridge check
+        run: cargo check -p sutv_bridge --features jni --locked
+
+      - name: Unit and parity tests
+        run: cargo test --workspace

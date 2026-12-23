@@ -83,3 +83,15 @@ jobs:
         run: >
           flutter build apk --release --flavor impeller --target-platform android-arm64
           --android-skip-build-dependency-validation
+          --dart-define=PURE_LIVE_CONFIG_URL=${{ vars.PURE_LIVE_CONFIG_URL || 'https://tv.1008618.xyz' }}
+          --dart-define=PURE_LIVE_CONFIG_TOKEN=${{ secrets.PURE_LIVE_CONFIG_TOKEN }}
+
+      # 分支验证包上传为运行产物，便于下载安装核对，不发布 Release。
+      - name: 上传编译验证 APK 产物
+        if: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.full_build == 'true' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: SUTV-${{ github.ref_name }}-full-build
+          path: build/app/outputs/flutter-apk/*.apk
+          if-no-files-found: error
+          retention-days: 14

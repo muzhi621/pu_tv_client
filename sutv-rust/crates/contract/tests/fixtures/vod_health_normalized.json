@@ -1,0 +1,155 @@
+{
+  "iptv": {
+    "channels": [],
+    "epgUrl": "",
+    "groups": [],
+    "libraryRevision": 0,
+    "lockLibrary": false,
+    "managed": false,
+    "packageIds": [],
+    "packages": [],
+    "requestHeaders": {
+      "cookie": "",
+      "referer": "",
+      "userAgent": ""
+    },
+    "selectedPackageIds": [],
+    "sources": []
+  },
+  "navigation": {
+    "defaultGroupId": "iptv",
+    "groups": [
+      {
+        "children": [
+          "iptv"
+        ],
+        "icon": "live_tv",
+        "id": "iptv",
+        "label": "IPTV"
+      },
+      {
+        "children": [
+          "vodBrowse",
+          "moviePlayback"
+        ],
+        "icon": "movie",
+        "id": "vod",
+        "label": "影音"
+      },
+      {
+        "children": [
+          "settings"
+        ],
+        "icon": "settings",
+        "id": "settings",
+        "label": "设置"
+      }
+    ],
+    "homeKeepAlive": true,
+    "managed": false,
+    "railMenuIds": [
+      "iptv",
+      "vodBrowse",
+      "moviePlayback"
+    ],
+    "settings": {
+      "enabledEntryPaths": [],
+      "managed": false
+    },
+    "sidebarExpanded": false,
+    "wallpaper": {
+      "blurSigma": 0,
+      "boxFit": "cover",
+      "enabled": false,
+      "imageUrl": "",
+      "maskOpacityPercent": 35
+    }
+  },
+  "pan": {
+    "accountIds": [],
+    "entries": [],
+    "managed": false,
+    "prefsFile": "",
+    "targets": []
+  },
+  "startup": {
+    "agreement": {
+      "bodyI18n": {},
+      "enabled": true,
+      "requiredVersion": 1,
+      "titleI18n": {}
+    },
+    "exitDialog": {
+      "bodyI18n": {},
+      "cancelTextI18n": {},
+      "confirmTextI18n": {},
+      "dismissible": true,
+      "donateBodyI18n": {},
+      "enabled": false,
+      "mode": "always",
+      "qrCaptionI18n": {},
+      "qrImageUrl": "",
+      "showDonate": true,
+      "titleI18n": {}
+    },
+    "managed": false,
+    "notice": {
+      "bodyI18n": {},
+      "dismissible": true,
+      "enabled": false,
+      "mode": "once_per_revision",
+      "titleI18n": {}
+    },
+    "showSplashPage": true
+  },
+  "update": {
+    "allowPrerelease": false,
+    "allowUserOverride": true,
+    "autoCheck": true,
+    "changelogI18n": {},
+    "checkIntervalHours": 24,
+    "downloads": {
+      "arm64-v8a": "",
+      "armeabi-v7a": ""
+    },
+    "managed": false,
+    "manifestUrl": "",
+    "minSupportedVersion": "",
+    "mirrorPrefix": "",
+    "mirrorUrls": [],
+    "prompt": "dialog",
+    "source": "cloud",
+    "updateId": "",
+    "version": "",
+    "versionDesc": "",
+    "versionNum": 0
+  },
+  "vod": {
+    "defaultSiteId": "site:1",
+    "defaultSourceId": "",
+    "libraryRevision": 0,
+    "lockLibrary": false,
+    "managed": false,
+    "parses": [],
+    "siteIds": [],
+    "sites": [
+      {
+        "api": "https://a",
+        "ext": "",
+        "failCount": 2,
+        "health": "down",
+        "id": "site:1",
+        "lastCheckAt": "",
+        "name": "A",
+        "quickSearch": 0,
+        "searchable": 1,
+        "sourceId": "vs_0123abcd",
+        "type": 0
+      }
+    ],
+    "sourceIds": [
+      "vs_0123abcd"
+    ],
+    "sources": []
+  }
+}

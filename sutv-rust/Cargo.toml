@@ -1,0 +1,39 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/contract",
+    "crates/iptv",
+    "crates/vod",
+    "crates/settings",
+    "crates/bridge",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.85"
+license = "AGPL-3.0-only"
+publish = false
+
+[workspace.dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+quick-xml = "0.43"
+chrono = { version = "0.4", default-features = false, features = ["clock", "std", "serde"] }
+regex = "1"
+
+sutv_contract = { path = "crates/contract" }
+sutv_iptv = { path = "crates/iptv" }
+sutv_vod = { path = "crates/vod" }
+sutv_settings = { path = "crates/settings" }
+
+[workspace.lints.rust]
+unsafe_op_in_unsafe_fn = "warn"
+
+[workspace.lints.clippy]
+all = "warn"
+
+[profile.release]
+lto = "thin"
+strip = "symbols"

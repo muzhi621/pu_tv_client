@@ -1,0 +1,23 @@
+{
+  "schemaVersion": 1,
+  "sections": {
+    "pan": {
+      "entries": [
+        {
+          "key": "wx_uc_cookie",
+          "value": "sid=uc"
+        },
+        {
+          "key": "wx_quark_cookie",
+          "value": "__pus"
+        },
+        {
+          "key": "wx_guazi_token",
+          "value": "t=1"
+        }
+      ],
+      "managed": false,
+      "prefsFile": "NewWxovFw_preferences.xml"
+    }
+  }
+}

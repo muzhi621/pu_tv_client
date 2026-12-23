@@ -1,0 +1,26 @@
+{
+  "schemaVersion": 1,
+  "sections": {
+    "vod": {
+      "defaultSiteId": "site:1",
+      "sites": [
+        {
+          "api": "https://a",
+          "failCount": 2,
+          "health": "down",
+          "id": "site:1",
+          "name": "A",
+          "quickSearch": 0,
+          "searchable": 1,
+          "sourceId": "vs_0123abcd",
+          "type": 0
+        }
+      ],
+      "sourceIds": [
+        "vs_0123abcd",
+        "vs_bad",
+        "vs_0123abcd"
+      ]
+    }
+  }
+}

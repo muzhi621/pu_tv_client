@@ -1,5 +1,4 @@
 import 'package:meta/meta.dart';
-import 'package:pure_live/platforms/index.dart';
 import 'package:pure_live/core/i18n/locale_helper.dart';
 import 'package:pure_live/core/contracts/live_site.dart';
 import 'package:pure_live/services/settings/settings.dart';
@@ -228,41 +227,9 @@ class Sites {
   /// is added. `name` is only a fallback label — [Site.name] re-resolves the
   /// `site_*` string at paint, so an in-app language change is reflected
   /// without rebuilding the cached adapters.
+  // 34 个直播平台适配器已整体下线；仅保留 IPTV 适配器工厂，其余平台 id
+  // 常量与图标表继续保留，保证老收藏/历史/设置项与遥控器逻辑不变。
   static final List<({String id, String name, LiveSite Function() create})> _platforms = [
-    (id: bilibiliSite, name: i18n('site_bilibili'), create: BiliBiliSite.new),
-    (id: douyuSite, name: i18n('site_douyu'), create: DouyuSite.new),
-    (id: huyaSite, name: i18n('site_huya'), create: HuyaSite.new),
-    (id: douyinSite, name: i18n('site_douyin'), create: DouyinSite.new),
-    (id: kuaishouSite, name: i18n('site_kuaishou'), create: KuaishouSite.new),
-    (id: ccSite, name: i18n('site_cc'), create: CCSite.new),
-    (id: twitchSite, name: i18n('site_twitch'), create: TwitchSite.new),
-    (id: soopSite, name: i18n('site_soop'), create: SoopSite.new),
-    (id: yySite, name: i18n('site_yy'), create: YYSite.new),
-    (id: acfunSite, name: i18n('site_acfun'), create: AcfunSite.new),
-    (id: picartoSite, name: 'Picarto', create: PicartoSite.new),
-    (id: twitcastingSite, name: 'TwitCasting', create: TwitcastingSite.new),
-    (id: missevanSite, name: i18n('site_missevan'), create: MissevanSite.new),
-    (id: inkeSite, name: i18n('site_inke'), create: InkeSite.new),
-    (id: kilakilaSite, name: i18n('site_kilakila'), create: KilakilaSite.new),
-    (id: xiaohongshuSite, name: i18n('site_xiaohongshu'), create: XiaohongshuSite.new),
-    (id: showroomSite, name: i18n('site_showroom'), create: ShowroomSite.new),
-    (id: chzzkSite, name: i18n('site_chzzk'), create: ChzzkSite.new),
-    (id: kickSite, name: i18n('site_kick'), create: KickSite.new),
-    (id: liveMeSite, name: i18n('site_liveme'), create: LiveMeSite.new),
-    (id: tiktokSite, name: i18n('site_tiktok'), create: TikTokSite.new),
-    (id: youtubeSite, name: i18n('site_youtube'), create: YouTubeSite.new),
-    (id: bigoSite, name: i18n('site_bigo'), create: BigoSite.new),
-    (id: pandaLiveSite, name: i18n('site_pandalive'), create: PandaLiveSite.new),
-    (id: fc2LiveSite, name: i18n('site_fc2live'), create: Fc2Site.new),
-    (id: steamBroadcastSite, name: i18n('site_steambroadcast'), create: SteamBroadcastSite.new),
-    (id: jdLiveSite, name: i18n('site_jdlive'), create: JdLiveSite.new),
-    (id: kugouLiveSite, name: i18n('site_kugoulive'), create: KugouLiveSite.new),
-    (id: baiduLiveSite, name: i18n('site_baidulive'), create: BaiduLiveSite.new),
-    (id: sixRoomSite, name: i18n('site_sixroom'), create: SixRoomSite.new),
-    (id: lookLiveSite, name: i18n('site_looklive'), create: LookLiveSite.new),
-    (id: seventeenLiveSite, name: i18n('site_17live'), create: SeventeenLiveSite.new),
-    (id: niconicoSite, name: 'niconico', create: NiconicoSite.new),
-    (id: weiboSite, name: i18n('site_weibo'), create: WeiboSite.new),
     (id: iptvSite, name: i18n('site_iptv'), create: IptvSite.new),
   ];
 

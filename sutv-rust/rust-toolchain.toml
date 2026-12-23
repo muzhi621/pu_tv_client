@@ -1,0 +1,6 @@
+[toolchain]
+# Portable stable channel; local Windows GNU host is selected via
+# RUSTUP_TOOLCHAIN=stable-x86_64-pc-windows-gnu (see README.md).
+channel = "stable"
+components = ["rustfmt", "clippy"]
+profile = "minimal"
