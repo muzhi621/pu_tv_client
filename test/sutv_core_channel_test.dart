@@ -1,5 +1,5 @@
-/// 锁住 Rust 核心层 MethodChannel 的契约：通道名、方法名、JSON 编码与解码。
-/// 不依赖真实 .so，CI 上可直接运行。
+// 锁住 Rust 核心层 MethodChannel 的契约：通道名、方法名、JSON 编码与解码。
+// 不依赖真实 .so，CI 上可直接运行。
 import 'dart:convert';
 
 import 'package:flutter/services.dart';
