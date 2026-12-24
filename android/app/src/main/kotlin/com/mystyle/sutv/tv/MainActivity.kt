@@ -7,6 +7,7 @@ class MainActivity : FlutterActivity() {
     private var nativeHttpChannel: NativeHttpChannel? = null
     private var vodSpiderBridge: VodSpiderBridge? = null
     private var tvKeyBridge: TvKeyBridge? = null
+    private var sutvCoreChannel: SutvCoreChannel? = null
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -22,6 +23,10 @@ class MainActivity : FlutterActivity() {
         // 这里在按键进入引擎之前截一层（详见 TvKeyBridge 注释）。
         if (tvKeyBridge == null) {
             tvKeyBridge = TvKeyBridge(flutterEngine.dartExecutor.binaryMessenger)
+        }
+        // Rust 核心层纯函数桥接：只暴露 MethodChannel，不改动任何现有流程。
+        if (sutvCoreChannel == null) {
+            sutvCoreChannel = SutvCoreChannel(flutterEngine.dartExecutor.binaryMessenger)
         }
     }
 
@@ -41,6 +46,8 @@ class MainActivity : FlutterActivity() {
         vodSpiderBridge = null
         tvKeyBridge?.dispose()
         tvKeyBridge = null
+        sutvCoreChannel?.dispose()
+        sutvCoreChannel = null
         super.onDestroy()
     }
 }

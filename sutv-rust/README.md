@@ -47,6 +47,13 @@ void sutv_string_free(SutvBuffer buf);
 
 `op` 支持 `normalize_document`、`expand_iptv_channels`、`expand_vod_sites`、`expand_pan`、`parse_m3u`、`parse_txt`、`parse_xmltv`、`resolve_update`。返回码：`0` 成功、`1` 输入错误、`2` 契约错误、`3` 内部错误。所有输出缓冲区必须调用 `sutv_string_free` 释放。
 
-Flutter 侧可通过 `dart:ffi` 直接加载 `libsutv_bridge.so`；Android 侧可用 `--features jni` 编译出 `Java_com_mystyle_sutv_tv_SutvCore_nativeCall`，将调用封装为 `{"code": <i32>, "data": <json>}`。
+Android 侧以 `--features jni` 编出 `Java_com_mystyle_sutv_tv_SutvCore_nativeCall`，返回 `{"code": <i32>, "data": <json>}`；指针所有权始终留在 Rust 侧。
 
-`examples/android/SutvCore.kt` 与 `examples/flutter/sutv_bridge.dart` 是接入脚手架，尚未接入现有客户端；现有 Java/QuickJS TVBox spider 运行时、media_core/mpv 播放内核、首页三按钮、遥控器与路由均保持不变。
+## Android 集成（仅 `rust` 分支）
+
+- `bash scripts/build_android.sh` 用 Android NDK clang 交叉编译 `arm64-v8a` 与 `armeabi-v7a` 两版 `libsutv_bridge.so`，输出到 `android/app/src/main/jniLibs/<abi>/`。CI（`ci.yml` 的 `full_build` 与 `dart.yml` 发版）在编译 APK 前自动执行。
+- Kotlin：`android/app/src/main/kotlin/com/mystyle/sutv/tv/SutvCore.kt` 负责 `System.loadLibrary("sutv_bridge")` 与 JNI 调用；`SutvCoreChannel.kt` 把它暴露为 MethodChannel `pure_live/rust_core`（方法 `call`，参数 `op` / `inputJson`），由 `MainActivity` 注册与释放。
+- Dart：`lib/core/rust/sutv_core.dart` 是通道封装；`test/sutv_core_channel_test.dart` 锁住通道契约，不依赖真实 `.so`。目前**没有调用点**，现有业务仍走 Dart 实现。
+- `examples/android/SutvCore.kt` 与 `examples/flutter/sutv_bridge.dart` 保留为独立接入参考（含 `dart:ffi` 直连方案）。
+
+现有 Java/QuickJS TVBox spider 运行时、media_core/mpv 播放内核、首页三按钮、遥控器与路由均保持不变；`rust` 分支不合并到 `main`。

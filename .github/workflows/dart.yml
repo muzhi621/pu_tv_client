@@ -91,6 +91,15 @@ jobs:
       - name: 更新Flutter的packages
         run: flutter pub get
 
+      # Rust 核心层按需编入 libsutv_bridge.so（两 ABI），随 APK 一起打包。
+      # 只提供纯函数 MethodChannel 桥接，不改变现有 UI/路由/遥控器。
+      - name: 编译 Rust 核心层 Android 库
+        run: |
+          export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$PATH"
+          yes | sdkmanager --licenses > /dev/null || true
+          sdkmanager "ndk;28.2.13676358"
+          bash sutv-rust/scripts/build_android.sh
+
       # 电视盒子绝大多数是 32 位系统（armeabi-v7a），少数 64 位系统设备用
       # arm64-v8a；x86_64 只服务模拟器与极少数 x86 盒子，不再发布。
       #
