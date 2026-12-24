@@ -1,7 +1,7 @@
 {
-  "version": "3.0.72",
-  "version_num": 130072,
-  "version_desc": "-影音首页内容改为落盘缓存：第二次进入先用上次内容铺满再后台刷新，配置更新后也不会清空转圈\n-新增「配置网盘」入口：手机或电脑扫内网二维码即可填写网盘 Cookie，电视端不用再扫码\n-电视端原配置中心扫码登录保留为双保险；网页配置会先读取电视上已登录的 Cookie，避免覆盖扫码结果\n-网盘网页配置支持夸克、UC、百度、瓜子，填完立即生效",
+  "version": "3.0.73",
+  "version_num": 130073,
+  "version_desc": "-【rust 分支发版】新增独立 Rust 核心层（云端配置契约、IPTV/EPG、TVBox 与网盘凭证、设置与更新），当前为渐进式核心层，尚未接入 APK 运行时\n-精简已下线的 34 个直播平台适配器及生成 protobuf，保留 IPTV、影音、设置与云端下发适配\n-首页三按钮、遥控器、路由与基本配置保持现状，交互行为不变\n-本次发布 rust 分支验证包，共 4 个 APK（Impeller 与兼容版 × arm64-v8a / armeabi-v7a）",
   "prerelease": false,
   "android_abis": [
     "armeabi-v7a",
