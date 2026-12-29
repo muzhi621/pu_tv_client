@@ -21,7 +21,15 @@ class DiagnosticService {
 
   static Future<String> buildBundle() async {
     final lines = <String>[];
-    final info = await PackageInfo.fromPlatform();
+    String version = 'n/a';
+    String buildNumber = 'n/a';
+    try {
+      final info = await PackageInfo.fromPlatform();
+      version = info.version;
+      buildNumber = info.buildNumber;
+    } catch (error) {
+      lines.add('packageInfoError: $error');
+    }
     final status = await SutvCore.status();
     final abis = status['supportedAbis'];
     final bootPath = BootTrace.path;
@@ -34,7 +42,7 @@ class DiagnosticService {
       ..add('generated: ${DateTime.now().toIso8601String()}')
       ..add('')
       ..add('--- Device & Build ---')
-      ..add('appVersion: ${info.version} (${info.buildNumber})')
+      ..add('appVersion: $version ($buildNumber)')
       ..add('applicationId: ${status['applicationId'] ?? 'n/a'}')
       ..add('flavor: ${status['flavor'] ?? 'n/a'}')
       ..add('platform: ${Platform.operatingSystem} ${Platform.operatingSystemVersion}')
