@@ -33,16 +33,72 @@
         </div>
       </div>
     </div>
+
+    <div class="bg-ios-card border border-ios-border/20 rounded-2xl p-3.5 sm:p-4 space-y-3 text-left">
+      <div class="flex items-center justify-between gap-2">
+        <span class="text-xs sm:text-sm font-bold text-ios-text-h flex items-center gap-2">
+          <ShieldCheckIcon class="w-4 h-4 text-emerald-500" />
+          运维诊断（只读快照，不含凭证明文）
+        </span>
+        <button class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-ios-blue text-white cursor-pointer" @click="loadDiagnostics">刷新</button>
+      </div>
+
+      <div v-if="snapshot" class="grid grid-cols-2 sm:grid-cols-3 gap-2 text-[11px] text-ios-text">
+        <div>配置版本：<b class="font-mono">{{ snapshot.revision }}</b></div>
+        <div>托管配置：<b>{{ snapshot.managed ? '是' : '否' }}</b></div>
+        <div>线路 / 站点：<b>{{ snapshot.sourceCount }} / {{ snapshot.siteCount }}</b></div>
+        <div>默认站点：<b class="font-mono">{{ snapshot.defaultSiteId || '-' }}</b></div>
+        <div>智能排序：<b>{{ snapshot.healthSortEnabled ? '开' : '关' }}</b></div>
+      </div>
+
+      <div v-if="panDiagnostic.length" class="space-y-1.5 text-[11px] border-t border-ios-border/20 pt-2">
+        <div v-for="item in panDiagnostic" :key="item.id" class="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+          <span class="font-bold text-ios-text-h">{{ item.name }}</span>
+          <span class="font-mono text-ios-gray">{{ item.file }} · {{ item.keys.join(', ') }}</span>
+          <span :class="item.configured ? 'text-emerald-500' : 'text-ios-gray'">
+            {{ item.configured ? `已配置 ${item.length} 字` : '未配置' }}
+          </span>
+          <span v-if="item.note" class="text-ios-gray">{{ item.note }}</span>
+        </div>
+      </div>
+
+      <div class="flex justify-end border-t border-ios-border/20 pt-2">
+        <button class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-zinc-500/10 text-red-500 cursor-pointer" @click="resetStats">
+          重置站点成功率统计
+        </button>
+      </div>
+    </div>
   </div>
 </template>
 
 <script setup>
 import { ref, onMounted } from 'vue'
-import { Link as LinkIcon, Search as SearchIcon, Key as KeyIcon, Tv as TvIcon, Globe as GlobeIcon, EyeOff as EyeOffIcon, RefreshCw as RefreshIcon, ChevronRight as ChevronRightIcon, Info as InfoIcon, FileText as FileTextIcon, Heart as HeartIcon, Tag as TagIcon, Cloud as CloudIcon } from 'lucide-vue-next'
+import { Link as LinkIcon, Search as SearchIcon, Key as KeyIcon, Tv as TvIcon, Globe as GlobeIcon, EyeOff as EyeOffIcon, RefreshCw as RefreshIcon, ChevronRight as ChevronRightIcon, Info as InfoIcon, FileText as FileTextIcon, Heart as HeartIcon, Tag as TagIcon, Cloud as CloudIcon, ShieldCheck as ShieldCheckIcon } from 'lucide-vue-next'
 import { api } from '@/services/api.js'
+import { useToastStore } from '@/store/toast.js'
 
+const toast = useToastStore()
 const serverOnline = ref(false)
 const remoteVersion = ref('0.0.0')
+const snapshot = ref(null)
+const panDiagnostic = ref([])
+
+const loadDiagnostics = async () => {
+  const [snap, pan] = await Promise.all([api.getConfigSnapshot(), api.getPanDiagnostic()])
+  snapshot.value = snap.isOk ? snap.data : null
+  panDiagnostic.value = pan.isOk && Array.isArray(pan.data?.providers) ? pan.data.providers : []
+}
+
+const resetStats = async () => {
+  if (!window.confirm('清除本机记录的站点成功率统计并恢复配置顺序？')) return
+  const res = await api.resetVodStats()
+  if (res.isOk) {
+    toast.show('已重置站点成功率统计', 'success')
+    loadDiagnostics()
+  } else {
+    toast.show(res.msg || '重置失败', 'error')
+  }
+}
 const cardBaseClass = `
   flex items-center justify-between p-3 sm:p-4 no-underline bg-ios-card
   border border-ios-border/20 rounded-2xl shadow-[0_8px_30px_var(--color-ios-shadow)]
@@ -64,6 +120,7 @@ const checkServerStatus = async () => {
 
 onMounted(() => {
   checkServerStatus()
+  loadDiagnostics()
 })
 const groupList = [
   {

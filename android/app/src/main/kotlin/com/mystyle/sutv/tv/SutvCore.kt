@@ -15,6 +15,9 @@ object SutvCore {
         true
     }.getOrDefault(false)
 
+    /** Exposed to the diagnostic bundle so a missing/ABI-mismatched so is visible. */
+    val isLoaded: Boolean get() = loaded
+
     private external fun nativeCall(op: String, inputJson: String): String?
 
     fun call(op: String, inputJson: String = "{}"): Result<JSONObject> =

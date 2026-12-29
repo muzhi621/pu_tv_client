@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:pure_live/core/i18n/locale_helper.dart';
 import 'package:pure_live/app/router/web/web_router.dart';
 import 'package:pure_live/domains/device/tv_remote_receiver.dart';
+import 'package:pure_live/services/remote_sync/lan_pairing.dart';
 
 /// The "open the web form" card: a QR carrying the web remote's
 /// `http://ip:port/#/route` address, served by the alfred web server. A phone
@@ -73,7 +74,11 @@ class RemoteSyncQrCard extends ConsumerWidget {
       );
     }
 
-    final String url = '$serverUrl$route';
+    // The web remote enforces the same 6-digit pairing code as device sync.
+    // Carrying it in the hash query lets a phone scan into an authenticated
+    // page without typing the code; the code is rotated on sync-server start.
+    final String pair = LanPairingCode.value;
+    final String url = '$serverUrl$route${route.contains('?') ? '&' : '?'}pair=$pair';
     return SizedBox(
       width: width.ts(context),
       child: TvQrCodeCard(qrData: url, urlText: url),

@@ -29,4 +29,19 @@ class SutvCore {
     }
     return decoded;
   }
+
+  /// Read-only native status for the diagnostic bundle: whether
+  /// `libsutv_bridge.so` loaded, build flavor, application id and the device's
+  /// supported ABIs. Returns `loaded: false` when the channel is unavailable.
+  static Future<Map<String, dynamic>> status() async {
+    try {
+      final raw = await _channel.invokeMethod<Map<dynamic, dynamic>>('status');
+      if (raw == null) return const <String, dynamic>{'loaded': false};
+      return raw.map((key, value) => MapEntry(key.toString(), value));
+    } on MissingPluginException {
+      return const <String, dynamic>{'loaded': false};
+    } on PlatformException {
+      return const <String, dynamic>{'loaded': false};
+    }
+  }
 }

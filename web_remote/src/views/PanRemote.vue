@@ -10,6 +10,41 @@
       </p>
     </div>
 
+    <div class="bg-ios-card border border-ios-border/20 dark:border-ios-border/30 rounded-2xl shadow-[0_8px_30px_var(--color-ios-shadow)] p-3.5 sm:p-4 space-y-3">
+      <div class="flex items-center justify-between gap-2">
+        <span class="text-sm font-bold text-ios-text-h">分享链接有效性检测</span>
+        <span class="text-[10px] text-ios-gray">夸克 / UC / 百度 / 阿里</span>
+      </div>
+      <div class="flex flex-col sm:flex-row gap-2">
+        <input
+          v-model="shareUrl"
+          type="text"
+          placeholder="粘贴 https://... 网盘分享链接"
+          class="flex-1 px-3 py-2 rounded-xl text-[13px] bg-ios-bg border border-ios-border/20 text-ios-text-h outline-none focus:border-ios-blue"
+        />
+        <input
+          v-model="sharePwd"
+          type="text"
+          placeholder="提取码（可选）"
+          class="sm:w-28 px-3 py-2 rounded-xl text-[13px] bg-ios-bg border border-ios-border/20 text-ios-text-h outline-none focus:border-ios-blue"
+        />
+        <button
+          :disabled="checking || !shareUrl.trim()"
+          class="px-4 py-2 bg-ios-blue text-white font-bold rounded-xl text-[13px] cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+          @click="checkShare"
+        >
+          {{ checking ? '检测中...' : '检测' }}
+        </button>
+      </div>
+      <div v-if="shareResult" class="flex items-center gap-2 flex-wrap text-xs pt-0.5">
+        <span class="font-bold px-2 py-0.5 rounded-md" :class="statusClass(shareResult.status)">
+          {{ statusText(shareResult.status) }}
+        </span>
+        <span class="text-ios-gray">{{ shareResult.reason }}</span>
+        <span v-if="shareResult.httpStatus" class="text-[10px] font-mono text-ios-gray">HTTP {{ shareResult.httpStatus }}</span>
+      </div>
+    </div>
+
     <div
       v-for="item in providers"
       :key="item.id"
@@ -76,6 +111,36 @@ const providers = ref([])
 const drafts = reactive({})
 const expanded = ref('')
 const loading = ref(false)
+const shareUrl = ref('')
+const sharePwd = ref('')
+const checking = ref(false)
+const shareResult = ref(null)
+
+const statusLabels = {
+  valid: '有效',
+  expired: '已失效',
+  need_password: '需提取码 / 登录',
+  unsupported: '不支持的链接',
+  error: '检测失败'
+}
+const statusText = status => statusLabels[status] || status
+const statusClass = status => {
+  if (status === 'valid') return 'text-emerald-500 bg-emerald-500/10'
+  if (status === 'expired' || status === 'error') return 'text-red-500 bg-red-500/10'
+  return 'text-amber-500 bg-amber-500/10'
+}
+
+async function checkShare () {
+  checking.value = true
+  shareResult.value = null
+  const res = await api.checkPanShare(shareUrl.value.trim(), sharePwd.value.trim())
+  checking.value = false
+  if (!res.isOk) {
+    toast.show(res.msg || '检测请求失败', 'error')
+    return
+  }
+  shareResult.value = res.data || {}
+}
 
 onMounted(async () => {
   const res = await api.getPanCredentials()

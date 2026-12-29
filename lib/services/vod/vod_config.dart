@@ -1,3 +1,9 @@
+import 'dart:math';
+
+import 'package:pure_live/core/rust/sutv_core.dart';
+
+import 'vod_site_stats_store.dart';
+
 /// 云端下发的 TVBox 影音配置。
 ///
 /// 服务端 `viewDocument` 已经把「设备引用了哪些源」展开成扁平的
@@ -19,6 +25,9 @@ class VodConfig {
     this.defaultSourceId = '',
     this.lockLibrary = false,
     this.libraryRevision = 0,
+    this.healthSortEnabled = false,
+    this.orderedSiteIds = const <String>[],
+    this.rawSection = const <String, dynamic>{},
   });
 
   factory VodConfig.fromSection(Map<String, dynamic> raw) {
@@ -37,6 +46,7 @@ class VodConfig {
       defaultSourceId: _str(raw['defaultSourceId']),
       lockLibrary: raw['lockLibrary'] == true,
       libraryRevision: raw['libraryRevision'] is int ? raw['libraryRevision'] as int : 0,
+      rawSection: Map<String, dynamic>.from(raw),
     );
   }
 
@@ -65,7 +75,116 @@ class VodConfig {
   final bool lockLibrary;
   final int libraryRevision;
 
+  /// Opt-in local health sorting; `false` keeps the exact configured order.
+  final bool healthSortEnabled;
+  final List<String> orderedSiteIds;
+
+  /// Raw `sections.vod` document used as the Rust `rank_vod_sites` input.
+  /// Never mutated by local learning.
+  final Map<String, dynamic> rawSection;
+
   bool get isEmpty => sources.isEmpty && sites.isEmpty;
+
+  /// Returns a copy whose site order comes from local success-rate learning.
+  ///
+  /// Sorting is performed by the Rust `rank_vod_sites` op with an identical
+  /// Dart fallback when `libsutv_bridge.so` is unavailable. Local counters
+  /// never modify [rawSection] or the cloud revision.
+  Future<VodConfig> applyLocalHealth(
+    Map<String, VodSiteLocalStats> stats,
+    bool enabled,
+  ) async {
+    if (!enabled || sites.isEmpty) {
+      return _withOrder(const <String>[], false);
+    }
+    final now = DateTime.now().millisecondsSinceEpoch;
+    try {
+      final result = await SutvCore.call('rank_vod_sites', <String, dynamic>{
+        'document': <String, dynamic>{
+          'schemaVersion': 1,
+          'sections': <String, dynamic>{'vod': rawSection},
+        },
+        'localStats': stats.map((key, value) => MapEntry(key, value.toJson())),
+        'enabled': true,
+        'nowMs': now,
+      });
+      final raw = result['orderedIds'];
+      if (raw is List && raw.length == sites.length) {
+        return _withOrder(
+          raw.map((e) => e.toString()).toList(growable: false),
+          true,
+        );
+      }
+    } catch (_) {
+      // Native core unavailable: fall through to the equivalent Dart ranking.
+    }
+    return _withOrder(_rankFallback(stats, now), true);
+  }
+
+  /// Synchronous equivalent used during widget init where `await` is not
+  /// available; the async [applyLocalHealth] delegates the same ranking to Rust.
+  VodConfig applyLocalOrderSync(Map<String, VodSiteLocalStats> stats, bool enabled) {
+    if (!enabled || sites.isEmpty) return _withOrder(const <String>[], false);
+    return _withOrder(_rankFallback(stats, DateTime.now().millisecondsSinceEpoch), true);
+  }
+
+  VodConfig _withOrder(List<String> order, bool enabled) {
+    final List<VodSite> orderedSites;
+    if (order.isEmpty) {
+      orderedSites = sites;
+    } else {
+      final index = <String, int>{
+        for (var i = 0; i < order.length; i++) order[i]: i,
+      };
+      orderedSites = List<VodSite>.from(sites)
+        ..sort((a, b) => (index[a.id] ?? 1 << 30).compareTo(index[b.id] ?? 1 << 30));
+    }
+    return VodConfig(
+      managed: managed,
+      sources: sources,
+      sites: orderedSites,
+      parses: parses,
+      sourceIds: sourceIds,
+      siteIds: siteIds,
+      defaultSiteId: defaultSiteId,
+      defaultSourceId: defaultSourceId,
+      lockLibrary: lockLibrary,
+      libraryRevision: libraryRevision,
+      healthSortEnabled: enabled,
+      orderedSiteIds: order,
+      rawSection: rawSection,
+    );
+  }
+
+  List<String> _rankFallback(Map<String, VodSiteLocalStats> stats, int now) {
+    const double halfLifeMs = 6 * 60 * 60 * 1000;
+    double score(VodSiteLocalStats? s) {
+      if (s == null) return 0;
+      double decay(int ts) => ts <= 0
+          ? 0
+          : pow(2, -((now - ts).clamp(0, 1 << 62)) / halfLifeMs).toDouble();
+      return decay(s.lastOkAt) -
+          2 * decay(s.lastFailAt) +
+          min(s.ok, 50) * 0.01 -
+          min(s.fail, 50) * 0.02;
+    }
+
+    final indexed = List<int>.generate(sites.length, (i) => i);
+    indexed.sort((a, b) {
+      final sa = sites[a];
+      final sb = sites[b];
+      final usableA = isSiteUsable(sa) ? 1 : 0;
+      final usableB = isSiteUsable(sb) ? 1 : 0;
+      final byUsable = usableB.compareTo(usableA);
+      if (byUsable != 0) return byUsable;
+      final byScore = score(stats[sb.id]).compareTo(score(stats[sa.id]));
+      if (byScore != 0) return byScore;
+      final byFail = sa.failCount.compareTo(sb.failCount);
+      if (byFail != 0) return byFail;
+      return a.compareTo(b);
+    });
+    return indexed.map((i) => sites[i].id).toList(growable: false);
+  }
 
   /// 打开影音时的首屏站点。
   ///

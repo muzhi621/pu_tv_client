@@ -8,6 +8,6 @@ pub use expand::{
     pick_vod_default_source_id,
 };
 pub use selection::{
-    default_site_for, fallback_order, is_site_usable, jar_for, requires_spider_jar, spider_md5_for,
-    usable_sources,
+    LocalSiteStats, default_site_for, fallback_order, is_site_usable, jar_for, rank_sites,
+    requires_spider_jar, spider_md5_for, usable_sources,
 };

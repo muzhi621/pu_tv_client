@@ -136,6 +136,31 @@ class PanConfigService {
         .toList(growable: false);
   }
 
+  /// Read-only landing-zone map for the LAN management page.
+  ///
+  /// Shows which prefs file and keys the jar actually reads, plus whether a
+  /// credential is present and its length — never the Cookie value itself.
+  static Future<List<Map<String, dynamic>>> diagnostic() async {
+    final entries = <Map<String, String>>[];
+    for (final target in await _mergedTargets()) {
+      if (target.file == jarPrefsFile) entries.addAll(target.entries);
+    }
+    return _providers
+        .map((provider) {
+          final cookie = _cookieOf(entries, provider.id);
+          return <String, dynamic>{
+            'id': provider.id,
+            'name': provider.label,
+            'file': jarPrefsFile,
+            'keys': _idsOf(provider.id).map((id) => 'wex_${id}_cookie').toList(growable: false),
+            'configured': cookie.isNotEmpty,
+            'length': cookie.length,
+            'note': provider.id == 'quark' ? '夸克凭证由加固 jar 自管，不从网页镜像写入' : '',
+          };
+        })
+        .toList(growable: false);
+  }
+
   /// 保存一个网盘的 Cookie；同时刷新本地缓存与 jar 的 SharedPreferences。
   ///
   /// 没有"只存本地等下次同步"的兜底：用户从网页点保存就是希望立刻能用，

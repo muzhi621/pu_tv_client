@@ -1,6 +1,9 @@
 //! TVBox site usability, jar resolution and fallback ordering, aligned with
 //! `vod_config.dart` (`isSiteUsable`, `defaultSiteFor`, `jarFor`, `usableSources`).
 
+use std::collections::HashMap;
+
+use serde::{Deserialize, Serialize};
 use sutv_contract::{VodSection, VodSite, VodSource};
 
 /// A site is usable when neither it nor its source is marked `down`.
@@ -104,6 +107,66 @@ pub fn fallback_order<'a>(vod: &'a VodSection, start_site_id: &str) -> Vec<&'a V
     candidates
 }
 
+/// Device-local success/failure counters learned from actual requests.
+///
+/// This struct never lives inside `VodSection`: local learning must not change
+/// the delivered config, bump its revision or drift from the cloud contract.
+#[derive(Debug, Clone, Copy, Default, Deserialize, Serialize)]
+pub struct LocalSiteStats {
+    pub ok: u32,
+    pub fail: u32,
+    #[serde(default)]
+    pub last_ok_at: i64,
+    #[serde(default)]
+    pub last_fail_at: i64,
+}
+
+/// Half-life of a local success/failure signal (6 hours).
+const HALF_LIFE_MS: f64 = 6.0 * 60.0 * 60.0 * 1000.0;
+
+fn local_score(stats: Option<&LocalSiteStats>, now_ms: i64) -> f64 {
+    let Some(s) = stats else {
+        return 0.0;
+    };
+    let decay = |ts: i64| -> f64 {
+        if ts <= 0 {
+            return 0.0;
+        }
+        let age = (now_ms - ts).max(0) as f64;
+        2.0_f64.powf(-age / HALF_LIFE_MS)
+    };
+    decay(s.last_ok_at) - 2.0 * decay(s.last_fail_at) + (s.ok.min(50) as f64) * 0.01
+        - (s.fail.min(50) as f64) * 0.02
+}
+
+/// Orders sites by local success rate when the user explicitly enables it.
+///
+/// `enabled == false` returns the original configuration order untouched, so
+/// the default behavior remains strictly "user/cloud order". `down` and cloud
+/// `fail_count` still only affect priority — no record is ever dropped.
+pub fn rank_sites<'a>(
+    vod: &'a VodSection,
+    local_stats: &HashMap<String, LocalSiteStats>,
+    enabled: bool,
+    now_ms: i64,
+) -> Vec<&'a VodSite> {
+    let mut indexed: Vec<(usize, &'a VodSite)> = vod.sites.iter().enumerate().collect();
+    if !enabled {
+        return indexed.into_iter().map(|(_, site)| site).collect();
+    }
+    indexed.sort_by(|(a_idx, a), (b_idx, b)| {
+        is_site_usable(vod, b)
+            .cmp(&is_site_usable(vod, a))
+            .then_with(|| {
+                local_score(local_stats.get(&b.id), now_ms)
+                    .total_cmp(&local_score(local_stats.get(&a.id), now_ms))
+            })
+            .then_with(|| a.fail_count.cmp(&b.fail_count))
+            .then_with(|| a_idx.cmp(b_idx))
+    });
+    indexed.into_iter().map(|(_, site)| site).collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -138,5 +201,57 @@ mod tests {
         assert_eq!(spider_md5_for(vod, &vod.sites[1]), Some("def"));
         assert!(requires_spider_jar(&vod.sites[0]));
         assert_eq!(fallback_order(vod, "s_down").len(), 1);
+    }
+
+    #[test]
+    fn rank_sites_respects_opt_in_and_local_success() {
+        let raw = json!({
+            "schemaVersion": 1,
+            "sections": {
+                "vod": {
+                    "sources": [
+                        {"id": "v1", "name": "A", "mode": "sites", "health": "ok"}
+                    ],
+                    "sites": [
+                        {"id": "s1", "sourceId": "v1", "name": "One", "api": "https://a", "type": 1, "searchable": 1, "quickSearch": 0},
+                        {"id": "s2", "sourceId": "v1", "name": "Two", "api": "https://b", "type": 1, "searchable": 1, "quickSearch": 0},
+                        {"id": "s3", "sourceId": "v1", "name": "Three", "api": "https://c", "type": 1, "searchable": 1, "quickSearch": 0, "health": "down"}
+                    ]
+                }
+            }
+        });
+        let doc = normalize_document(&raw).unwrap().0;
+        let vod = &doc.sections.vod;
+        let mut stats = HashMap::new();
+        stats.insert(
+            "s2".to_owned(),
+            LocalSiteStats {
+                ok: 4,
+                fail: 0,
+                last_ok_at: 9_000,
+                last_fail_at: 0,
+            },
+        );
+        stats.insert(
+            "s1".to_owned(),
+            LocalSiteStats {
+                ok: 0,
+                fail: 5,
+                last_ok_at: 0,
+                last_fail_at: 9_000,
+            },
+        );
+
+        let disabled = rank_sites(vod, &stats, false, 10_000);
+        assert_eq!(
+            disabled.iter().map(|s| s.id.as_str()).collect::<Vec<_>>(),
+            vec!["s1", "s2", "s3"],
+            "默认必须严格保序"
+        );
+        let enabled = rank_sites(vod, &stats, true, 10_000);
+        assert_eq!(enabled.len(), 3, "down 只降权不删记录");
+        assert_eq!(enabled[0].id, "s2");
+        assert_eq!(enabled[1].id, "s1");
+        assert_eq!(enabled[2].id, "s3");
     }
 }

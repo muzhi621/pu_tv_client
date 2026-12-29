@@ -9,6 +9,7 @@ import 'package:pure_live/services/remote_config/remote_config.dart';
 import 'package:pure_live/services/vod/vod_detail_cache.dart';
 import 'package:pure_live/services/vod/vod_home_stability.dart';
 import 'package:pure_live/services/vod/vod_jar_warmer.dart';
+import 'package:pure_live/services/vod/vod_site_stats_store.dart';
 
 /// 影音板块的点播浏览页。
 ///
@@ -84,7 +85,10 @@ class _VodBrowsePageState extends State<VodBrowsePage> {
   @override
   void initState() {
     super.initState();
-    _config = RemoteConfigService.vod;
+    _config = RemoteConfigService.vod.applyLocalOrderSync(
+      VodSiteStatsStore.stats,
+      VodSiteStatsStore.enabled,
+    );
     _engine = VodSiteEngine(config: _config);
     // 云端可指定「默认线路 + 默认站点」；从播放器切站点进来时，用户显式
     // 选的站点优先于云端默认。
@@ -117,7 +121,10 @@ class _VodBrowsePageState extends State<VodBrowsePage> {
 
   void _onRemoteConfigApplied() {
     if (!mounted) return;
-    final next = RemoteConfigService.vod;
+    final next = RemoteConfigService.vod.applyLocalOrderSync(
+      VodSiteStatsStore.stats,
+      VodSiteStatsStore.enabled,
+    );
     if (next.sites.isEmpty) return;
     // 站点 id 可能被复用，新配置下的详情/基线不能沿用旧的。
     VodDetailCache.instance.clear();
@@ -153,7 +160,10 @@ class _VodBrowsePageState extends State<VodBrowsePage> {
     setState(() => _syncing = true);
     await RemoteConfigService.forceSync();
     if (!mounted) return;
-    final next = RemoteConfigService.vod;
+    final next = RemoteConfigService.vod.applyLocalOrderSync(
+      VodSiteStatsStore.stats,
+      VodSiteStatsStore.enabled,
+    );
     VodDetailCache.instance.clear();
     VodHomeStability.instance.clear();
     _triedSiteIds.clear();
@@ -207,6 +217,7 @@ class _VodBrowsePageState extends State<VodBrowsePage> {
     });
     try {
       final home = await engine.home(site);
+      if (home.isNotEmpty) VodSiteStatsStore.recordSuccess(site.id);
       if (!mounted) return;
       setState(() {
         _home = home;
@@ -222,6 +233,7 @@ class _VodBrowsePageState extends State<VodBrowsePage> {
         }
       });
     } catch (error) {
+      VodSiteStatsStore.recordFailure(site.id);
       if (!mounted) return;
       // 只有白屏才自动换站：后台刷新失败时屏幕上还有内容，不该把用户
       // 正在看的分类换成另一个源。云端标记 down 的站点优先级最低，但
@@ -426,6 +438,21 @@ class _VodBrowsePageState extends State<VodBrowsePage> {
       return;
     }
     await _loadHome();
+  }
+
+  /// Toggle opt-in local success-rate ordering. Turning it off restores the
+  /// exact cloud/user configuration order immediately.
+  Future<void> _toggleHealthSort() async {
+    final enabled = !VodSiteStatsStore.enabled;
+    await VodSiteStatsStore.setEnabled(enabled);
+    if (!mounted) return;
+    final ranked = await _config.applyLocalHealth(VodSiteStatsStore.stats, enabled);
+    if (!mounted) return;
+    setState(() {
+      _config = ranked;
+      _engine = VodSiteEngine(config: ranked);
+    });
+    ToastUtil.show(i18n(enabled ? 'vod_health_sort_enabled' : 'vod_health_sort_disabled'));
   }
 
   Future<void> _pickSite() async {
@@ -700,6 +727,16 @@ class _VodBrowsePageState extends State<VodBrowsePage> {
             fontSize: 22,
             isSecondary: true,
             onTap: () => context.push(AppRoutes.kVodDiag),
+          ),
+          SizedBox(width: 18.ts(context)),
+          TvButton(
+            title: i18n(VodSiteStatsStore.enabled ? 'vod_health_sort_on' : 'vod_health_sort_off'),
+            icon: const Icon(Icons.trending_up_rounded),
+            iconPosition: TvIconPosition.left,
+            size: TvButtonSize.medium,
+            fontSize: 22,
+            isSecondary: true,
+            onTap: _toggleHealthSort,
           ),
           SizedBox(width: 18.ts(context)),
           Expanded(

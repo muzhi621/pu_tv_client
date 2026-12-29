@@ -1,5 +1,6 @@
 package com.mystyle.sutv.tv
 
+import android.os.Build
 import io.flutter.plugin.common.BinaryMessenger
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
@@ -26,6 +27,17 @@ internal class SutvCoreChannel(binaryMessenger: BinaryMessenger) : MethodChannel
     }
 
     override fun onMethodCall(call: MethodCall, result: MethodChannel.Result) {
+        if (call.method == "status") {
+            result.success(
+                mapOf(
+                    "loaded" to SutvCore.isLoaded,
+                    "flavor" to BuildConfig.FLAVOR,
+                    "applicationId" to BuildConfig.APPLICATION_ID,
+                    "supportedAbis" to Build.SUPPORTED_ABIS.toList(),
+                )
+            )
+            return
+        }
         if (call.method != "call") {
             result.notImplemented()
             return

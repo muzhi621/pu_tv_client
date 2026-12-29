@@ -7,9 +7,39 @@ const TEXT_CONTENT_TYPE = 'text/plain; charset=utf-8'
 const JSON_CONTENT_TYPE = 'application/json; charset=utf-8'
 const FILE_RESPONSE_TYPE = 'blob'
 
+const PAIRING_STORAGE_KEY = 'sutv_lan_pairing'
+
+// The TV's QR carries the 6-digit pairing code in the SPA hash query. Keep it
+// in sessionStorage (not localStorage) so closing the tab ends the session.
+export function getPairingCode () {
+  const hashQuery = window.location.hash.split('?')[1] || ''
+  const fromHash = hashQuery.split('&').find(entry => entry.startsWith('pair='))?.slice(5) || ''
+  if (/^\d{6}$/.test(fromHash)) {
+    sessionStorage.setItem(PAIRING_STORAGE_KEY, fromHash)
+    return fromHash
+  }
+  return sessionStorage.getItem(PAIRING_STORAGE_KEY) || ''
+}
+
+export function setPairingCode (code) {
+  if (code && /^\d{6}$/.test(code)) {
+    sessionStorage.setItem(PAIRING_STORAGE_KEY, code)
+  } else {
+    sessionStorage.removeItem(PAIRING_STORAGE_KEY)
+  }
+}
+
 const request = axios.create({
   baseURL: BASE_URL,
   timeout: TIMEOUT
+})
+
+request.interceptors.request.use(config => {
+  const code = getPairingCode()
+  if (code) {
+    config.headers['x-purelive-pairing'] = code
+  }
+  return config
 })
 
 const handleErrorTip = msg => {
@@ -86,6 +116,10 @@ request.interceptors.response.use(
     // every failure look identical and hid the reason from the page.
     const body = error.response?.data
     const serverMsg = body && typeof body === 'object' && typeof body.msg === 'string' ? body.msg : ''
+    if (error.response?.status === 403) {
+      setPairingCode('')
+      handleErrorTip(serverMsg || '配对码无效，请重新扫码配对')
+    }
     return {
       isOk: false,
       code: error.response?.status ?? -99,
@@ -188,12 +222,15 @@ export const api = {
   importBackup(backupData) {
     return httpPostJson('/api/backup/import', backupData)
   },
-  async fetchLogs() {
-    const res = await httpGet('/api/log/stream')
-    return res.isOk ? (res.data ?? []) : []
+  async fetchLogs ({ since = 0, category = '', keyword = '', limit = 500 } = {}) {
+    const res = await httpGet('/api/log/stream', { since, category, keyword, limit })
+    return res.isOk ? (res.data ?? { cursor: since, entries: [], truncated: false }) : { cursor: since, entries: [], truncated: false }
   },
   downloadLogs() {
     return httpGet('/api/log/download', {}, { responseType: FILE_RESPONSE_TYPE, downloadTag: 'pure_live_backup_logs' })
+  },
+  downloadDiagnostic() {
+    return httpGet('/api/diagnostic/download', {}, { responseType: FILE_RESPONSE_TYPE, downloadTag: 'sutv_diagnostic' })
   },
   sendStreamer(streamName) {
     return httpPostText('/api/search/streamer', streamName)
@@ -230,5 +267,17 @@ export const api = {
   },
   clearPanCredential(provider) {
     return httpPostJson('/api/pan/credentials', { provider, clear: true })
+  },
+  checkPanShare(url, password) {
+    return httpPostJson('/api/pan/check', { url, password })
+  },
+  getPanDiagnostic() {
+    return httpGet('/api/pan/diagnostic')
+  },
+  getConfigSnapshot() {
+    return httpGet('/api/config/snapshot')
+  },
+  resetVodStats() {
+    return httpPostJson('/api/vod/stats/reset', {})
   }
 }

@@ -370,6 +370,7 @@ dependencies = [
  "serde_json",
  "sutv_contract",
  "sutv_iptv",
+ "sutv_pan",
  "sutv_settings",
  "sutv_vod",
 ]
@@ -394,6 +395,14 @@ dependencies = [
  "serde",
  "serde_json",
  "sutv_contract",
+]
+
+[[package]]
+name = "sutv_pan"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

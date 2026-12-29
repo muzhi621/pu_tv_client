@@ -4,6 +4,7 @@ members = [
     "crates/contract",
     "crates/iptv",
     "crates/vod",
+    "crates/pan",
     "crates/settings",
     "crates/bridge",
 ]
@@ -26,6 +27,7 @@ regex = "1"
 sutv_contract = { path = "crates/contract" }
 sutv_iptv = { path = "crates/iptv" }
 sutv_vod = { path = "crates/vod" }
+sutv_pan = { path = "crates/pan" }
 sutv_settings = { path = "crates/settings" }
 
 [workspace.lints.rust]

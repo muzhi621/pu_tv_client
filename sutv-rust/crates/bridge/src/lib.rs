@@ -221,6 +221,51 @@ fn dispatch(op: &str, input: &str) -> Result<Value, (i32, String)> {
                 "versionNum": update.version_num,
             }))
         }
+        "parse_pan_share" => {
+            let url = args
+                .get("url")
+                .and_then(Value::as_str)
+                .ok_or_else(|| (SUTV_ERR_INPUT, "missing url".to_owned()))?;
+            let password = args.get("password").and_then(Value::as_str);
+            let share =
+                sutv_pan::parse_share_url(url, password).map_err(|e| (SUTV_ERR_INPUT, e))?;
+            Ok(serde_json::to_value(share).unwrap())
+        }
+        "classify_pan_probe" => {
+            let provider = args.get("provider").and_then(Value::as_str).unwrap_or("");
+            let http_status = args.get("httpStatus").and_then(Value::as_u64).unwrap_or(0) as u16;
+            let body_hint = args.get("bodyHint").and_then(Value::as_str).unwrap_or("");
+            Ok(
+                serde_json::to_value(sutv_pan::classify_probe(provider, http_status, body_hint))
+                    .unwrap(),
+            )
+        }
+        "rank_vod_sites" => {
+            let doc = sutv_contract::normalize_document(
+                args.get("document")
+                    .ok_or_else(|| (SUTV_ERR_INPUT, "missing document".to_owned()))?,
+            )
+            .map_err(|e| (SUTV_ERR_CONTRACT, e.to_string()))?
+            .0;
+            let local_stats: std::collections::HashMap<String, sutv_vod::LocalSiteStats> = args
+                .get("localStats")
+                .filter(|v| !v.is_null())
+                .map(|v| serde_json::from_value(v.clone()))
+                .transpose()
+                .map_err(|e| (SUTV_ERR_INPUT, e.to_string()))?
+                .unwrap_or_default();
+            let enabled = args
+                .get("enabled")
+                .and_then(Value::as_bool)
+                .unwrap_or(false);
+            let now_ms = args.get("nowMs").and_then(Value::as_i64).unwrap_or(0);
+            let ordered: Vec<&str> =
+                sutv_vod::rank_sites(&doc.sections.vod, &local_stats, enabled, now_ms)
+                    .into_iter()
+                    .map(|site| site.id.as_str())
+                    .collect();
+            Ok(json!({"orderedIds": ordered}))
+        }
         other => Err((SUTV_ERR_INPUT, format!("unknown op: {other}"))),
     }
 }
@@ -284,5 +329,50 @@ mod tests {
         // SAFETY: deliberately passing null input to verify the input guard.
         let code = unsafe { sutv_call(c_op.as_ptr(), std::ptr::null(), std::ptr::null_mut()) };
         assert_eq!(code, SUTV_ERR_INPUT);
+    }
+
+    #[test]
+    fn pan_ops_via_c_abi() {
+        let (code, text) = call(
+            "parse_pan_share",
+            &json!({"url": "https://pan.quark.cn/s/abc123?pwd=12ab"}).to_string(),
+        );
+        assert_eq!(code, SUTV_OK);
+        assert!(text.contains("\"provider\":\"quark\""));
+        assert!(text.contains("\"supported\":true"));
+
+        let (code, text) = call(
+            "classify_pan_probe",
+            &json!({"provider": "baidu", "httpStatus": 404}).to_string(),
+        );
+        assert_eq!(code, SUTV_OK);
+        assert!(text.contains("\"status\":\"expired\""));
+    }
+
+    #[test]
+    fn rank_vod_sites_via_c_abi() {
+        let doc = json!({"schemaVersion": 1, "sections": {"vod": {
+            "sources": [{"id": "v1", "name": "A", "mode": "sites"}],
+            "sites": [
+                {"id": "s1", "sourceId": "v1", "name": "One", "api": "https://a", "type": 1, "searchable": 1, "quickSearch": 0},
+                {"id": "s2", "sourceId": "v1", "name": "Two", "api": "https://b", "type": 1, "searchable": 1, "quickSearch": 0}
+            ]
+        }}});
+        let stats = json!({"s2": {"ok": 3, "fail": 0, "lastOkAt": 9000, "lastFailAt": 0}});
+        let (code, text) = call(
+            "rank_vod_sites",
+            &json!({"document": doc, "localStats": stats, "enabled": false, "nowMs": 10000})
+                .to_string(),
+        );
+        assert_eq!(code, SUTV_OK);
+        assert!(text.contains("\"orderedIds\":[\"s1\",\"s2\"]"));
+
+        let (code, text) = call(
+            "rank_vod_sites",
+            &json!({"document": doc, "localStats": stats, "enabled": true, "nowMs": 10000})
+                .to_string(),
+        );
+        assert_eq!(code, SUTV_OK);
+        assert!(text.contains("\"orderedIds\":[\"s2\",\"s1\"]"));
     }
 }

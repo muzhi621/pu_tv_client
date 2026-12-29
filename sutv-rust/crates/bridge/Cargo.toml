@@ -20,6 +20,7 @@ jni = ["dep:jni"]
 sutv_contract.workspace = true
 sutv_iptv.workspace = true
 sutv_vod.workspace = true
+sutv_pan.workspace = true
 sutv_settings.workspace = true
 serde_json.workspace = true
 jni = { version = "0.21", optional = true }

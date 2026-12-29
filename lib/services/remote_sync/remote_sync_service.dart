@@ -12,6 +12,7 @@ import 'package:pure_live/app/bootstrap/app_navigator.dart';
 import 'package:pure_live/services/backup/backup_controller.dart';
 import 'package:pure_live/features/settings/pages/backup_module_page.dart';
 import 'package:pure_live/services/remote_sync/remote_sync_device.dart';
+import 'package:pure_live/services/remote_sync/lan_pairing.dart';
 import 'package:pure_live/services/remote_sync/remote_sync_protocol.dart';
 import 'package:pure_live/core/platform/local_network_access.dart';
 
@@ -328,7 +329,9 @@ class RemoteSyncController extends _$RemoteSyncController {
     }
     _server = server;
     _localPort = port;
-    _pairingCode = RemoteSyncProtocol.newPairingCode();
+    // One code for both LAN services; rotating here invalidates any code that
+    // was shown before the previous start.
+    _pairingCode = LanPairingCode.rotate();
     server.listen(
       _handleRequest,
       onError: (_) {
@@ -391,10 +394,10 @@ class RemoteSyncController extends _$RemoteSyncController {
   }
 
   Future<void> _handleSettings(HttpRequest request) async {
-    if (!RemoteSyncProtocol.pairingCodesMatch(
-      _pairingCode,
-      request.headers.value(RemoteSyncProtocol.pairingHeader),
-    )) {
+    if (LanPairingCode.required &&
+        !LanPairingCode.verify(
+          request.headers.value(RemoteSyncProtocol.pairingHeader),
+        )) {
       request.response.statusCode = HttpStatus.forbidden;
       await _write(request.response, {'code': 403, 'msg': 'Pairing code required', 'data': false});
       return;

@@ -6,6 +6,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:pure_live/exports/package_export.dart';
 import 'package:pure_live/modules/live/iptv/services/iptv_import_manager.dart';
 import 'package:pure_live/services/backup/backup_controller.dart';
+import 'package:pure_live/services/diagnostics/diagnostic_service.dart';
 import 'package:pure_live/services/cookie_manager/cookie_controller.dart';
 import 'package:pure_live/services/cookie_manager/cookie_value.dart';
 import 'package:pure_live/platforms/douyu/douyu_utils.dart';
@@ -13,9 +14,16 @@ import 'package:pure_live/services/tag_management/tag_management_controller.dart
 import 'package:pure_live/services/proxy_settings/proxy_settings_controller.dart';
 import 'package:pure_live/services/proxy_settings/proxy_settings_model.dart';
 import 'package:pure_live/services/iptv_settings/iptv_settings_controller.dart';
+import 'package:pure_live/services/remote_sync/lan_pairing.dart';
+import 'package:pure_live/services/remote_sync/remote_sync_protocol.dart';
 import 'package:pure_live/services/vod/pan_config_service.dart';
+import 'package:pure_live/services/vod/pan_share_checker.dart';
+import 'package:pure_live/services/vod/vod_site_stats_store.dart';
 import 'package:pure_live/platforms/sites.dart';
 import 'package:pure_live/app/bootstrap/app_navigator.dart';
+import 'package:pure_live/app/bootstrap/boot_trace.dart';
+import 'package:pure_live/core/rust/sutv_core.dart';
+import 'package:pure_live/services/remote_config/remote_config_store.dart';
 import 'package:pure_live/domains/device/models/server_state.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 import 'package:pure_live/features/settings/pages/backup_module_page.dart';
@@ -313,14 +321,34 @@ class TvRemoteReceiver extends _$TvRemoteReceiver {
     }
   }
 
+  /// One gate for every 8888 route.
+  ///
+  /// The SPA is served same-origin, so no wildcard CORS is needed; every
+  /// state-changing or credential-bearing endpoint requires the same 6-digit
+  /// pairing code as the 39888 sync service. `/api/status`, `/api/version`,
+  /// static assets and CORS preflight stay read-only and exempt.
   void _setupCors() {
     _app!.all('*', (req, res) {
-      res.headers.set('Access-Control-Allow-Origin', '*');
       res.headers.set('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
-      res.headers.set('Access-Control-Allow-Headers', 'Origin, Content-Type, Accept');
+      res.headers.set(
+        'Access-Control-Allow-Headers',
+        'Origin, Content-Type, Accept, ${RemoteSyncProtocol.pairingHeader}',
+      );
       if (req.method == 'OPTIONS') {
         res.statusCode = HttpStatus.ok;
         res.close();
+        return;
+      }
+      if (!LanPairingCode.allows(
+        method: req.method,
+        path: req.uri.path,
+        headerCode: req.headers.value(RemoteSyncProtocol.pairingHeader),
+        queryCode: req.uri.queryParameters['pair'],
+      )) {
+        _addLog('LAN pairing rejected: ${req.method} ${req.uri.path}');
+        res.statusCode = HttpStatus.forbidden;
+        res.headers.contentType = ContentType('application', 'json', charset: 'utf-8');
+        res.close('{"code":403,"msg":"Pairing code required","data":null}');
       }
     });
   }
@@ -797,7 +825,38 @@ class TvRemoteReceiver extends _$TvRemoteReceiver {
     });
 
     _app!.get('/api/log/stream', (req, res) {
-      return _ok(res, data: Log.formattedLogs.reversed.toList());
+      final query = req.uri.queryParameters;
+      final since = int.tryParse(query['since'] ?? '') ?? 0;
+      final category = (query['category'] ?? '').trim();
+      final keyword = (query['keyword'] ?? '').trim();
+      final limit = int.tryParse(query['limit'] ?? '') ?? 500;
+      if (category.length > 64 || keyword.length > 128) {
+        return _fail(res, msg: i18n('remote_bad_request'));
+      }
+      final entries = Log.since(since, category: category, keyword: keyword, limit: limit);
+      return _ok(res, data: {
+        'cursor': entries.isEmpty ? (since > 0 ? since : Log.latestSeq) : entries.last['seq'],
+        'entries': entries,
+        'truncated': entries.length >= limit.clamp(1, 2000),
+      });
+    });
+
+    _app!.get('/api/diagnostic/bundle', (req, res) async {
+      final content = await DiagnosticService.buildBundle();
+      return _ok(res, data: {
+        'text': content,
+        'bootTraceExists': BootTrace.path != null && File(BootTrace.path!).existsSync(),
+        'rustLoaded': (await SutvCore.status())['loaded'] == true,
+        'revision': RemoteConfigStore.revision,
+      });
+    });
+
+    _app!.get('/api/diagnostic/download', (req, res) async {
+      final content = await DiagnosticService.buildBundle();
+      final fileName = 'sutv_diagnostic_${DateTime.now().millisecondsSinceEpoch}.txt';
+      res.headers.set('Content-Disposition', 'attachment; filename=$fileName');
+      res.headers.contentType = ContentType('text', 'plain', charset: 'utf-8');
+      return content;
     });
 
     _app!.get('/api/log/download', (req, res) {
@@ -834,6 +893,53 @@ class TvRemoteReceiver extends _$TvRemoteReceiver {
               provider, (body['cookie'] ?? '').toString());
       if (!saved) return _fail(res, msg: i18n('remote_bad_request'));
       _addLog('Pan credential ${clear ? 'cleared' : 'updated'}: $provider');
+      return _ok(res, msg: i18n('ui_saved'));
+    });
+
+    _app!.post('/api/pan/check', (req, res) async {
+      final body = await req.body as Map<String, dynamic>?;
+      if (body == null) return _fail(res, msg: i18n('remote_bad_request'));
+      final String url = (body['url'] ?? '').toString().trim();
+      final String password = (body['password'] ?? '').toString().trim();
+      if (url.isEmpty || url.length > 1024 || password.length > 32) {
+        return _fail(res, msg: i18n('remote_bad_request'));
+      }
+      final result = await PanShareChecker.check(url, password: password.isEmpty ? null : password);
+      return _ok(res, data: {
+        'status': result.status,
+        'provider': result.provider,
+        'normalizedUrl': result.normalizedUrl,
+        'httpStatus': result.httpStatus,
+        'reason': result.reason,
+      });
+    });
+
+    _app!.get('/api/pan/diagnostic', (req, res) async {
+      return _ok(res, data: <String, dynamic>{
+        'providers': await PanConfigService.diagnostic(),
+      });
+    });
+
+    _app!.get('/api/config/snapshot', (req, res) {
+      final doc = RemoteConfigStore.readDocument();
+      final vod = doc == null ? const <String, dynamic>{} : doc.sections['vod'];
+      final vodMap = vod is Map ? vod : const <String, dynamic>{};
+      final sources = vodMap['sources'];
+      final sites = vodMap['sites'];
+      return _ok(res, data: <String, dynamic>{
+        'revision': doc?.revision ?? 0,
+        'managed': vodMap['managed'] == true,
+        'sourceCount': sources is List ? sources.length : 0,
+        'siteCount': sites is List ? sites.length : 0,
+        'defaultSiteId': vodMap['defaultSiteId'] ?? '',
+        'defaultSourceId': vodMap['defaultSourceId'] ?? '',
+        'healthSortEnabled': VodSiteStatsStore.enabled,
+      });
+    });
+
+    _app!.post('/api/vod/stats/reset', (req, res) async {
+      await VodSiteStatsStore.reset();
+      _addLog('Local VOD site health statistics reset');
       return _ok(res, msg: i18n('ui_saved'));
     });
   }
@@ -925,7 +1031,7 @@ class TvRemoteReceiver extends _$TvRemoteReceiver {
   }
 
   void _addLog(String msg, {Color color = Colors.blue}) {
-    Log.addDebugLog(msg, color);
+    Log.addDebugLog(msg, color, 'lan');
     final time = DateTime.now().toString().substring(0, 19);
     _broadcastWs({'type': 'log', 'msg': msg, 'time': time});
   }

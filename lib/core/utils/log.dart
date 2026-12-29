@@ -24,10 +24,14 @@ class Log {
   static final List<DebugLogModel> _allLogs = [];
   static LogFileWriter? _logFileWriter;
   static int _statusGeneration = 0;
+  static int _nextSeq = 0;
 
   static List<DebugLogModel> get allLogs => List<DebugLogModel>.unmodifiable(_allLogs);
 
   static bool get fileLoggingEnabled => _logFileWriter != null;
+
+  /// Monotonic cursor of the in-memory buffer; `0` when nothing was logged.
+  static int get latestSeq => _nextSeq;
 
   /// Whether runtime messages should be buffered.
   ///
@@ -55,6 +59,56 @@ class Log {
       final timeStr = DateTimeUtils.timeFormat.format(log.datetime);
       return '[$timeStr] ${log.content}';
     }).toList();
+  }
+
+  /// Incremental, filtered view of the in-memory buffer for the LAN log page.
+  ///
+  /// Only entries with `seq > since` are returned, in ascending order. Caps
+  /// [limit] to keep a long-running TV responsive; callers advance their cursor
+  /// with the last returned `seq`.
+  static List<Map<String, dynamic>> since(
+    int since, {
+    String? category,
+    String? keyword,
+    int limit = 500,
+  }) {
+    final cap = limit.clamp(1, 2000);
+    final cat = (category ?? '').trim().toLowerCase();
+    final key = (keyword ?? '').trim().toLowerCase();
+    final out = <Map<String, dynamic>>[];
+    for (final log in _allLogs) {
+      if (log.seq <= since) continue;
+      if (cat.isNotEmpty && cat != 'all' && log.category != cat) continue;
+      if (key.isNotEmpty && !log.content.toLowerCase().contains(key)) continue;
+      out.add({
+        'seq': log.seq,
+        'time': DateTimeUtils.timeFormat.format(log.datetime),
+        'category': log.category,
+        'level': _levelOf(log),
+        'content': redact(log.content),
+      });
+      if (out.length >= cap) break;
+    }
+    return out;
+  }
+
+  static String _levelOf(DebugLogModel log) {
+    if (log.color == Colors.red) return 'error';
+    if (log.color == Colors.pink) return 'warning';
+    if (log.color == Colors.orange) return 'debug';
+    return 'info';
+  }
+
+  /// Masks credential-like values before logs leave the device over LAN.
+  static String redact(String input) {
+    var text = input;
+    for (final pattern in <RegExp>[
+      RegExp(r'(?i)(cookie|token|pwd|password|authorization|secret|pair)(\s*[:=]\s*)([^;\s,&"]+)'),
+      RegExp(r'(?i)(bearer\s+)[A-Za-z0-9._\-]+'),
+    ]) {
+      text = text.replaceAllMapped(pattern, (match) => '${match.group(1)}${match.group(2)}***');
+    }
+    return text;
   }
 
   /// Starts or stops the log file sink.
@@ -162,8 +216,8 @@ class Log {
     return headerLines;
   }
 
-  static void addDebugLog(String content, [Color? color]) {
-    _allLogs.add(DebugLogModel(DateTime.now(), content, color: color));
+  static void addDebugLog(String content, [Color? color, String category = 'general']) {
+    _allLogs.add(DebugLogModel(DateTime.now(), content, color: color, seq: ++_nextSeq, category: category));
     final overflow = _allLogs.length - maxDebugEntries;
     if (overflow > 0) _allLogs.removeRange(0, overflow);
   }
@@ -183,7 +237,7 @@ class Log {
 
   static void d(String message) {
     if (shouldBufferRuntimeLog(releaseMode: kReleaseMode, localLoggingEnabled: _localLoggingEnabled)) {
-      addDebugLog(message, Colors.orange);
+      addDebugLog(message, Colors.orange, 'debug');
     }
     if (!kReleaseMode) logger.d(message);
     if (fileLoggingEnabled) writeLog(message, Level.debug);
@@ -191,7 +245,7 @@ class Log {
 
   static void i(String message) {
     if (shouldBufferRuntimeLog(releaseMode: kReleaseMode, localLoggingEnabled: _localLoggingEnabled)) {
-      addDebugLog(message, Colors.blue);
+      addDebugLog(message, Colors.blue, 'info');
     }
     if (!kReleaseMode) logger.i(message);
     if (fileLoggingEnabled) writeLog(message, Level.info);
@@ -199,7 +253,7 @@ class Log {
 
   static void e(String message, StackTrace stackTrace) {
     if (shouldBufferRuntimeLog(releaseMode: kReleaseMode, localLoggingEnabled: _localLoggingEnabled)) {
-      addDebugLog('$message\r\n\r\n$stackTrace', Colors.red);
+      addDebugLog('$message\r\n\r\n$stackTrace', Colors.red, 'error');
     }
     if (!kReleaseMode) logger.e(message, stackTrace: stackTrace);
     if (fileLoggingEnabled) writeLog("$message\n$stackTrace", Level.error);
@@ -207,7 +261,7 @@ class Log {
 
   static void w(String message) {
     if (shouldBufferRuntimeLog(releaseMode: kReleaseMode, localLoggingEnabled: _localLoggingEnabled)) {
-      addDebugLog(message, Colors.pink);
+      addDebugLog(message, Colors.pink, 'warning');
     }
     if (!kReleaseMode) logger.w(message);
     if (fileLoggingEnabled) writeLog(message, Level.warning);
@@ -216,7 +270,7 @@ class Log {
   static void logPrint(dynamic obj) {
     final String content = obj.toString();
     if (shouldBufferRuntimeLog(releaseMode: kReleaseMode, localLoggingEnabled: _localLoggingEnabled)) {
-      addDebugLog(content, Colors.red);
+      addDebugLog(content, Colors.red, 'error');
     }
     if (!kReleaseMode && kDebugMode) debugPrint(content);
     if (fileLoggingEnabled) writeLog(content, Level.info);
@@ -290,5 +344,7 @@ class DebugLogModel {
   final String content;
   final DateTime datetime;
   final Color? color;
-  DebugLogModel(this.datetime, this.content, {this.color});
+  final int seq;
+  final String category;
+  DebugLogModel(this.datetime, this.content, {this.color, this.seq = 0, this.category = 'general'});
 }
