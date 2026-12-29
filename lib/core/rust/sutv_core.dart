@@ -38,9 +38,9 @@ class SutvCore {
       final raw = await _channel.invokeMethod<Map<dynamic, dynamic>>('status');
       if (raw == null) return const <String, dynamic>{'loaded': false};
       return raw.map((key, value) => MapEntry(key.toString(), value));
-    } on MissingPluginException {
-      return const <String, dynamic>{'loaded': false};
-    } on PlatformException {
+    } catch (_) {
+      // Diagnostic status is strictly best-effort: a missing binding, plugin
+      // or native library must never break the diagnostic bundle.
       return const <String, dynamic>{'loaded': false};
     }
   }

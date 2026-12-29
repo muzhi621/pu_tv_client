@@ -1,4 +1,6 @@
 /// 凭证落点诊断只输出文件名/键名/长度，不泄露 Cookie 明文。
+library;
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pure_live/services/vod/pan_config_service.dart';
 

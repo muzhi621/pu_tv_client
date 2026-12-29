@@ -1,5 +1,7 @@
 /// 39888 与 8888 共用同一 6 位配对码，且 8888 的所有写操作与敏感读操作
 /// 默认必须携带配对码；只放行只读发现与静态资源。
+library;
+
 import 'dart:math';
 
 import 'package:flutter_test/flutter_test.dart';

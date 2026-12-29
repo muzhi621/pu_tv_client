@@ -1,4 +1,6 @@
 /// 网盘分享链接白名单与不安全输入拦截（无网络请求）。
+library;
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pure_live/services/vod/pan_share_checker.dart';
 

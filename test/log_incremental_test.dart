@@ -1,4 +1,6 @@
 /// 增量日志游标、分类过滤与网络回传脱敏的回归测试。
+library;
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pure_live/core/utils/log.dart';

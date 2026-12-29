@@ -1,4 +1,6 @@
 /// 站点成功率本地学习排序：默认严格保序，开启后按权重排序且不删记录。
+library;
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pure_live/services/vod/vod_config.dart';
 import 'package:pure_live/services/vod/vod_site_stats_store.dart';

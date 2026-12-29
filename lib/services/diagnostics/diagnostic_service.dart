@@ -68,7 +68,7 @@ class DiagnosticService {
       ..add('failedSteps: ${BootTrace.failedSteps}');
     if (bootExists) {
       try {
-        final trace = await bootFile!.readAsLines();
+        final trace = await bootFile.readAsLines();
         final tail = trace.length > _bootTraceTailLines
             ? trace.sublist(trace.length - _bootTraceTailLines)
             : trace;

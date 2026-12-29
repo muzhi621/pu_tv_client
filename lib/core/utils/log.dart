@@ -103,8 +103,8 @@ class Log {
   static String redact(String input) {
     var text = input;
     for (final pattern in <RegExp>[
-      RegExp(r'(?i)(cookie|token|pwd|password|authorization|secret|pair)(\s*[:=]\s*)([^;\s,&"]+)'),
-      RegExp(r'(?i)(bearer\s+)[A-Za-z0-9._\-]+'),
+      RegExp(r'(cookie|token|pwd|password|authorization|secret|pair)(\s*[:=]\s*)([^;\s,&"]+)', caseSensitive: false),
+      RegExp(r'(bearer\s+)[A-Za-z0-9._\-]+', caseSensitive: false),
     ]) {
       text = text.replaceAllMapped(pattern, (match) => '${match.group(1)}${match.group(2)}***');
     }
