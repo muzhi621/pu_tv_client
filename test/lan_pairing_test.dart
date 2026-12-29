@@ -60,7 +60,8 @@ void main() {
 
     // WebSocket 浏览器构造不支持自定义头，允许 pair 查询参数。
     expect(allowed('GET', '/ws', query: code), isTrue);
-    expect(allowed('GET', '/ws', header: wrong, query: code), isTrue);
+    // 请求头优先：同时带了错码头时不接受 query 兜底，避免歧义。
+    expect(allowed('GET', '/ws', header: wrong, query: code), isFalse);
     expect(allowed('GET', '/ws', header: '', query: wrong), isFalse);
   });
 

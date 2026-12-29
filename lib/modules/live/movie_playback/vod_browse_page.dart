@@ -217,7 +217,7 @@ class _VodBrowsePageState extends State<VodBrowsePage> {
     });
     try {
       final home = await engine.home(site);
-      if (home.isNotEmpty) VodSiteStatsStore.recordSuccess(site.id);
+      if (!home.isEmpty) VodSiteStatsStore.recordSuccess(site.id);
       if (!mounted) return;
       setState(() {
         _home = home;

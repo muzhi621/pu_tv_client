@@ -328,7 +328,7 @@ class TvRemoteReceiver extends _$TvRemoteReceiver {
   /// pairing code as the 39888 sync service. `/api/status`, `/api/version`,
   /// static assets and CORS preflight stay read-only and exempt.
   void _setupCors() {
-    _app!.all('*', (req, res) {
+    _app!.all('*', (req, res) async {
       res.headers.set('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
       res.headers.set(
         'Access-Control-Allow-Headers',
@@ -336,7 +336,7 @@ class TvRemoteReceiver extends _$TvRemoteReceiver {
       );
       if (req.method == 'OPTIONS') {
         res.statusCode = HttpStatus.ok;
-        res.close();
+        await res.close();
         return;
       }
       if (!LanPairingCode.allows(
@@ -348,7 +348,8 @@ class TvRemoteReceiver extends _$TvRemoteReceiver {
         _addLog('LAN pairing rejected: ${req.method} ${req.uri.path}');
         res.statusCode = HttpStatus.forbidden;
         res.headers.contentType = ContentType('application', 'json', charset: 'utf-8');
-        res.close('{"code":403,"msg":"Pairing code required","data":null}');
+        res.write('{"code":403,"msg":"Pairing code required","data":null}');
+        await res.close();
       }
     });
   }
