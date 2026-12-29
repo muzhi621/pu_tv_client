@@ -102,9 +102,11 @@ class Log {
   /// Masks credential-like values before logs leave the device over LAN.
   static String redact(String input) {
     var text = input;
+    // Bearer first: otherwise the generic key rule consumes "Bearer" and leaves
+    // the actual token behind in the redacted output.
     for (final pattern in <RegExp>[
-      RegExp(r'(cookie|token|pwd|password|authorization|secret|pair)(\s*[:=]\s*)([^;\s,&"]+)', caseSensitive: false),
       RegExp(r'(bearer\s+)[A-Za-z0-9._\-]+', caseSensitive: false),
+      RegExp(r'(cookie|token|pwd|password|authorization|secret|pair)(\s*[:=]\s*)([^;\s,&"]+)', caseSensitive: false),
     ]) {
       text = text.replaceAllMapped(pattern, (match) => '${match.group(1)}${match.group(2)}***');
     }
