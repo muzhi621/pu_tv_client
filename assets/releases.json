@@ -1,5 +1,43 @@
 [
   {
+    "version": "3.0.75",
+    "title": "v3.0.75",
+    "date": "2026-12-31",
+    "github": "https://github.com/muzhi621/pu_tv_client/releases/tag/v3.0.75",
+    "author": {
+      "name": "github-actions[bot]",
+      "avatar": "https://avatars.githubusercontent.com/in/15368?v=4",
+      "profile": "https://github.com/apps/github-actions"
+    },
+    "changelog": "📦 SUTV v3.0.75\n本次更新内容：\n-【rust 分支发版 · 局域网增强与排障闭环】基于 rust 分支发布，未合并 main；4 个 APK 均内置 libsutv_bridge.so（arm64-v8a / armeabi-v7a）\n-局域网安全加固：8888 网页远程与 39888 同步服务共用 6 位配对码，所有写操作与敏感接口需携带 x-purelive-pairing，无码或错码返回 403，移除跨站通配 CORS；二维码自动带配对码\n-排障日志闭环：日志支持分类、关键词与增量拉取并自动脱敏；新增一键诊断包（ABI、构建 flavor、boot_trace、Rust 库加载状态、配置 revision、最近日志），日志下载统一脱敏\n-网盘分享链接检测：支持夸克 / UC / 百度 / 阿里 4 家，Rust 核心做 URL 白名单解析与结果分类，Dart 侧限流、缓存、不跟随重定向；入口在网页远程「网盘登录配置」\n-站点成功率智能排序：默认关闭保持配置顺序，开启后按本地成功率加权排序（6 小时半衰期），再次点击即可恢复云端顺序；本地统计不写入云端配置、不改变 revision\n-网页管理面新增只读运维诊断（凭证落点与配置快照）及站点统计重置；首页三按钮、遥控器、路由与基本配置保持不变\n-发布 4 个 APK（Impeller 与兼容版 × arm64-v8a / armeabi-v7a）\n📺 版本说明：\n• 每次发版同步发布 Impeller 与兼容版两个包（各含 arm64-v8a / armeabi-v7a），共 4 个 APK\n• 兼容版沿用 `-skia` 文件名，但不再用已废弃、会黑屏的旧 Skia 渲染器；两版都走引擎自动选择后端，Vulkan 异常时自动降级 GLES\n• **armeabi-v7a：32 位电视盒子（老盒子居多）用这个**\n• **arm64-v8a：64 位设备必须用这个**——手机、近几年的新盒子、NVIDIA Shield 等。装错架构会在启动瞬间闪退且没有任何日志\n• 不确定设备架构：`adb shell getprop ro.product.cpu.abilist`，列出 `arm64-v8a` 就必须装 arm64 包\n• 不再发布 x86_64（只用于模拟器）\n\n本软件为开源项目,无广告，无病毒，若安装时出现病毒误报，可自行斟酌。",
+    "files": [
+      {
+        "name": "SUTV-arm64-v8a-impeller",
+        "size": "25.76mb",
+        "downloads": 0,
+        "url": "https://github.com/muzhi621/pu_tv_client/releases/download/v3.0.75/SUTV-arm64-v8a-impeller.apk"
+      },
+      {
+        "name": "SUTV-arm64-v8a-skia",
+        "size": "25.76mb",
+        "downloads": 0,
+        "url": "https://github.com/muzhi621/pu_tv_client/releases/download/v3.0.75/SUTV-arm64-v8a-skia.apk"
+      },
+      {
+        "name": "SUTV-armeabi-v7a-impeller",
+        "size": "24.55mb",
+        "downloads": 0,
+        "url": "https://github.com/muzhi621/pu_tv_client/releases/download/v3.0.75/SUTV-armeabi-v7a-impeller.apk"
+      },
+      {
+        "name": "SUTV-armeabi-v7a-skia",
+        "size": "24.55mb",
+        "downloads": 0,
+        "url": "https://github.com/muzhi621/pu_tv_client/releases/download/v3.0.75/SUTV-armeabi-v7a-skia.apk"
+      }
+    ]
+  },
+  {
     "version": "3.0.74",
     "title": "v3.0.74",
     "date": "2026-12-28",
@@ -14,25 +52,25 @@
       {
         "name": "SUTV-arm64-v8a-impeller",
         "size": "25.91mb",
-        "downloads": 0,
+        "downloads": 2,
         "url": "https://github.com/muzhi621/pu_tv_client/releases/download/v3.0.74/SUTV-arm64-v8a-impeller.apk"
       },
       {
         "name": "SUTV-arm64-v8a-skia",
         "size": "25.91mb",
-        "downloads": 0,
+        "downloads": 1,
         "url": "https://github.com/muzhi621/pu_tv_client/releases/download/v3.0.74/SUTV-arm64-v8a-skia.apk"
       },
       {
         "name": "SUTV-armeabi-v7a-impeller",
         "size": "24.69mb",
-        "downloads": 0,
+        "downloads": 1,
         "url": "https://github.com/muzhi621/pu_tv_client/releases/download/v3.0.74/SUTV-armeabi-v7a-impeller.apk"
       },
       {
         "name": "SUTV-armeabi-v7a-skia",
         "size": "24.69mb",
-        "downloads": 0,
+        "downloads": 1,
         "url": "https://github.com/muzhi621/pu_tv_client/releases/download/v3.0.74/SUTV-armeabi-v7a-skia.apk"
       }
     ]
@@ -2064,37 +2102,37 @@
       {
         "name": "PureLive-TV-arm64-v8a-impeller",
         "size": "93.21mb",
-        "downloads": 8153,
+        "downloads": 8279,
         "url": "https://github.com/liuchuancong/pure_live_TV/releases/download/v3.0.7/PureLive-TV-arm64-v8a-impeller.apk"
       },
       {
         "name": "PureLive-TV-arm64-v8a-skia",
         "size": "93.21mb",
-        "downloads": 2878,
+        "downloads": 2933,
         "url": "https://github.com/liuchuancong/pure_live_TV/releases/download/v3.0.7/PureLive-TV-arm64-v8a-skia.apk"
       },
       {
         "name": "PureLive-TV-armeabi-v7a-impeller",
         "size": "78.92mb",
-        "downloads": 5468,
+        "downloads": 5582,
         "url": "https://github.com/liuchuancong/pure_live_TV/releases/download/v3.0.7/PureLive-TV-armeabi-v7a-impeller.apk"
       },
       {
         "name": "PureLive-TV-armeabi-v7a-skia",
         "size": "78.92mb",
-        "downloads": 2936,
+        "downloads": 2979,
         "url": "https://github.com/liuchuancong/pure_live_TV/releases/download/v3.0.7/PureLive-TV-armeabi-v7a-skia.apk"
       },
       {
         "name": "PureLive-TV-x86_64-impeller",
         "size": "95.97mb",
-        "downloads": 950,
+        "downloads": 968,
         "url": "https://github.com/liuchuancong/pure_live_TV/releases/download/v3.0.7/PureLive-TV-x86_64-impeller.apk"
       },
       {
         "name": "PureLive-TV-x86_64-skia",
         "size": "95.97mb",
-        "downloads": 558,
+        "downloads": 568,
         "url": "https://github.com/liuchuancong/pure_live_TV/releases/download/v3.0.7/PureLive-TV-x86_64-skia.apk"
       }
     ]
@@ -2114,7 +2152,7 @@
       {
         "name": "PureLive-TV-arm64-v8a-impeller",
         "size": "93.99mb",
-        "downloads": 179,
+        "downloads": 181,
         "url": "https://github.com/liuchuancong/pure_live_TV/releases/download/v3.0.6/PureLive-TV-arm64-v8a-impeller.apk"
       },
       {
@@ -2126,13 +2164,13 @@
       {
         "name": "PureLive-TV-armeabi-v7a-impeller",
         "size": "78.85mb",
-        "downloads": 229,
+        "downloads": 233,
         "url": "https://github.com/liuchuancong/pure_live_TV/releases/download/v3.0.6/PureLive-TV-armeabi-v7a-impeller.apk"
       },
       {
         "name": "PureLive-TV-armeabi-v7a-skia",
         "size": "78.85mb",
-        "downloads": 101,
+        "downloads": 103,
         "url": "https://github.com/liuchuancong/pure_live_TV/releases/download/v3.0.6/PureLive-TV-armeabi-v7a-skia.apk"
       },
       {
@@ -2464,31 +2502,31 @@
       {
         "name": "arm64-v8a",
         "size": "51.82mb",
-        "downloads": 10432,
+        "downloads": 10442,
         "url": "https://github.com/liuchuancong/pure_live_TV/releases/download/v2.0.20/app-arm64-v8a-release.apk"
       },
       {
         "name": "arm64-v8a-without-exo",
         "size": "45.47mb",
-        "downloads": 1693,
+        "downloads": 1694,
         "url": "https://github.com/liuchuancong/pure_live_TV/releases/download/v2.0.20/app-arm64-v8a-without-exo.apk"
       },
       {
         "name": "armeabi-v7a",
         "size": "50.6mb",
-        "downloads": 7693,
+        "downloads": 7709,
         "url": "https://github.com/liuchuancong/pure_live_TV/releases/download/v2.0.20/app-armeabi-v7a-release.apk"
       },
       {
         "name": "armeabi-v7a-without-exo",
         "size": "44.87mb",
-        "downloads": 1649,
+        "downloads": 1652,
         "url": "https://github.com/liuchuancong/pure_live_TV/releases/download/v2.0.20/app-armeabi-v7a-without-exo.apk"
       },
       {
         "name": "x86_64",
         "size": "53.72mb",
-        "downloads": 1423,
+        "downloads": 1424,
         "url": "https://github.com/liuchuancong/pure_live_TV/releases/download/v2.0.20/app-x86_64-release.apk"
       },
       {
@@ -2514,7 +2552,7 @@
       {
         "name": "arm64-v8a",
         "size": "45.95mb",
-        "downloads": 499,
+        "downloads": 500,
         "url": "https://github.com/liuchuancong/pure_live_TV/releases/download/v2.0.19/app-arm64-v8a-release.apk"
       },
       {
@@ -2564,7 +2602,7 @@
       {
         "name": "arm64-v8a",
         "size": "48.13mb",
-        "downloads": 604,
+        "downloads": 605,
         "url": "https://github.com/liuchuancong/pure_live_TV/releases/download/v2.0.18/app-arm64-v8a-release.apk"
       },
       {
@@ -2614,7 +2652,7 @@
       {
         "name": "arm64-v8a",
         "size": "36.54mb",
-        "downloads": 922,
+        "downloads": 924,
         "url": "https://github.com/liuchuancong/pure_live_TV/releases/download/v2.0.17/app-arm64-v8a-release.apk"
       },
       {
@@ -2632,7 +2670,7 @@
       {
         "name": "armeabi-v7a-without-exo",
         "size": "32.62mb",
-        "downloads": 161,
+        "downloads": 162,
         "url": "https://github.com/liuchuancong/pure_live_TV/releases/download/v2.0.17/app-armeabi-v7a-without-exo.apk"
       },
       {
@@ -2664,13 +2702,13 @@
       {
         "name": "arm64-v8a",
         "size": "34.41mb",
-        "downloads": 218,
+        "downloads": 220,
         "url": "https://github.com/liuchuancong/pure_live_TV/releases/download/v2.0.15/app-arm64-v8a-release.apk"
       },
       {
         "name": "armeabi-v7a",
         "size": "33.78mb",
-        "downloads": 290,
+        "downloads": 292,
         "url": "https://github.com/liuchuancong/pure_live_TV/releases/download/v2.0.15/app-armeabi-v7a-release.apk"
       },
       {
@@ -2696,13 +2734,13 @@
       {
         "name": "arm64-v8a",
         "size": "32.84mb",
-        "downloads": 2610,
+        "downloads": 2612,
         "url": "https://github.com/liuchuancong/pure_live_TV/releases/download/v2.0.14/app-arm64-v8a-release.apk"
       },
       {
         "name": "armeabi-v7a",
         "size": "32.19mb",
-        "downloads": 2107,
+        "downloads": 2110,
         "url": "https://github.com/liuchuancong/pure_live_TV/releases/download/v2.0.14/app-armeabi-v7a-release.apk"
       },
       {
@@ -2728,7 +2766,7 @@
       {
         "name": "arm64-v8a",
         "size": "32.81mb",
-        "downloads": 362,
+        "downloads": 363,
         "url": "https://github.com/liuchuancong/pure_live_TV/releases/download/v2.0.13/app-arm64-v8a-release.apk"
       },
       {
@@ -2798,7 +2836,7 @@
       {
         "name": "armeabi-v7a",
         "size": "51.57mb",
-        "downloads": 1579,
+        "downloads": 1584,
         "url": "https://github.com/liuchuancong/pure_live_TV/releases/download/v2.0.10/app-armeabi-v7a-release.apk"
       },
       {
@@ -2856,13 +2894,13 @@
       {
         "name": "arm64-v8a",
         "size": "55.27mb",
-        "downloads": 452,
+        "downloads": 453,
         "url": "https://github.com/liuchuancong/pure_live_TV/releases/download/v2.0.8/app-arm64-v8a-release.apk"
       },
       {
         "name": "armeabi-v7a",
         "size": "51.57mb",
-        "downloads": 460,
+        "downloads": 461,
         "url": "https://github.com/liuchuancong/pure_live_TV/releases/download/v2.0.8/app-armeabi-v7a-release.apk"
       },
       {
