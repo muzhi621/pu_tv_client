@@ -1,7 +1,7 @@
 {
-  "version": "3.0.74",
-  "version_num": 130074,
-  "version_desc": "-【rust 分支发版 · 已内置 Rust so】本次 4 个 APK 均编入 libsutv_bridge.so（arm64-v8a / armeabi-v7a），Rust 核心层经 JNI + MethodChannel pure_live/rust_core 接入\n-Rust 核心层覆盖云端六节配置契约、M3U/TXT/XMLTV 与 EPG 解析、IPTV 套餐展开、TVBox 源与网盘凭证展开、设置与更新判定；当前暂无业务调用点，不改变现有交互\n-精简已下线的 34 个直播平台适配器及生成 protobuf，保留 IPTV、影音、设置与云端下发适配\n-首页三按钮、遥控器、路由与基本配置保持现状，交互行为不变\n-发布 4 个 APK（Impeller 与兼容版 × arm64-v8a / armeabi-v7a），rust 分支独立发版，未合并 main",
+  "version": "3.0.75",
+  "version_num": 130075,
+  "version_desc": "-【rust 分支发版 · 局域网增强与排障闭环】基于 rust 分支发布，未合并 main；4 个 APK 均内置 libsutv_bridge.so（arm64-v8a / armeabi-v7a）\n-局域网安全加固：8888 网页远程与 39888 同步服务共用 6 位配对码，所有写操作与敏感接口需携带 x-purelive-pairing，无码或错码返回 403，移除跨站通配 CORS；二维码自动带配对码\n-排障日志闭环：日志支持分类、关键词与增量拉取并自动脱敏；新增一键诊断包（ABI、构建 flavor、boot_trace、Rust 库加载状态、配置 revision、最近日志），日志下载统一脱敏\n-网盘分享链接检测：支持夸克 / UC / 百度 / 阿里 4 家，Rust 核心做 URL 白名单解析与结果分类，Dart 侧限流、缓存、不跟随重定向；入口在网页远程「网盘登录配置」\n-站点成功率智能排序：默认关闭保持配置顺序，开启后按本地成功率加权排序（6 小时半衰期），再次点击即可恢复云端顺序；本地统计不写入云端配置、不改变 revision\n-网页管理面新增只读运维诊断（凭证落点与配置快照）及站点统计重置；首页三按钮、遥控器、路由与基本配置保持不变\n-发布 4 个 APK（Impeller 与兼容版 × arm64-v8a / armeabi-v7a）",
   "prerelease": false,
   "android_abis": [
     "armeabi-v7a",
