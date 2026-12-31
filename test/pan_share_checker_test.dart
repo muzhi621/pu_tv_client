@@ -8,11 +8,14 @@ void main() {
   test('不支持的域名与非 https/私网地址直接判 unsupported，不发网络请求', () async {
     for (final url in <String>[
       'https://example.com/s/abc123',
+      'HTTPS://example.com/s/abc123',
       'http://pan.quark.cn/s/abc123',
       'https://127.0.0.1/s/abc123',
       'https://user@pan.quark.cn/s/abc123',
       'https://pan.quark.cn:8443/s/abc123',
       'https://pan.quark.cn/s/abc123\r\nX-Injected: 1',
+      'https://pan.quark.cn/s/abc\u0000123',
+      'https:///s/abc123',
       'https://pan.quark.cn/s/',
     ]) {
       final result = await PanShareChecker.check(url);

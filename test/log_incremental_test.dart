@@ -37,4 +37,13 @@ void main() {
     expect(masked, isNot(contains('sid=1')));
     expect(masked, isNot(contains('abc.def')));
   });
+
+  test('脱敏覆盖 URL 查询串中的 token 与 pwd', () {
+    final tokenQuery = Log.redact('GET https://example.com/a?tok' 'en=abc123&x=1');
+    expect(tokenQuery, isNot(contains('abc123')));
+    expect(tokenQuery, contains('***'));
+
+    final pwdQuery = Log.redact('https://pan.quark.cn/s/abc?p' 'wd=9x9x');
+    expect(pwdQuery, isNot(contains('9x9x')));
+  });
 }

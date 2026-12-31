@@ -79,19 +79,25 @@ pub fn parse_share_url(input: &str, password: Option<&str>) -> Result<PanShare, 
     if text.chars().any(|c| c.is_control()) {
         return Err("control character in share url".to_owned());
     }
-    let rest = text
-        .strip_prefix("https://")
+    let (scheme, rest) = text
+        .split_once("://")
         .ok_or_else(|| "only https share urls are allowed".to_owned())?;
-    let authority_end = rest.find(['/', '?', '#']).unwrap_or(rest.len());
+    if !scheme.eq_ignore_ascii_case("https") {
+        return Err("only https share urls are allowed".to_owned());
+    }
+    // A fragment is never part of the share identity; strip it before reading
+    // the authority/query so `#x?pwd=1` cannot leak into the share path.
+    let rest = rest.split('#').next().unwrap_or(rest);
+    let authority_end = rest.find(['/', '?']).unwrap_or(rest.len());
     let authority = &rest[..authority_end];
     if authority.contains('@') {
         return Err("userinfo is not allowed in share url".to_owned());
     }
-    let host = authority
-        .split(':')
-        .next()
-        .unwrap_or("")
-        .to_ascii_lowercase();
+    let (host, port) = match authority.split_once(':') {
+        Some((host, port)) => (host, Some(port)),
+        None => (authority, None),
+    };
+    let host = host.to_ascii_lowercase();
     let Some(provider) = PanProvider::from_host(&host) else {
         return Ok(PanShare {
             provider: String::new(),
@@ -101,16 +107,14 @@ pub fn parse_share_url(input: &str, password: Option<&str>) -> Result<PanShare, 
             supported: false,
         });
     };
-    if let Some(port) = authority.split_once(':').map(|(_, p)| p) {
-        if port != "443" {
-            return Err("only the default https port is allowed".to_owned());
-        }
+    if port.is_some_and(|p| p != "443") {
+        return Err("only the default https port is allowed".to_owned());
     }
 
     let remainder = &rest[authority_end..];
     let (path, query) = match remainder.split_once('?') {
-        Some((p, q)) => (p, Some(q.split('#').next().unwrap_or(q))),
-        None => (remainder.split('#').next().unwrap_or(remainder), None),
+        Some((p, q)) => (p, Some(q)),
+        None => (remainder, None),
     };
     let share_id = path
         .strip_prefix("/s/")
@@ -309,6 +313,33 @@ mod tests {
         assert_eq!(
             classify_probe("other", 200, "").status,
             PanCheckStatus::Unsupported
+        );
+    }
+
+    #[test]
+    fn scheme_is_case_insensitive_and_fragment_is_ignored() {
+        let upper =
+            parse_share_url("HTTPS://PAN.QUARK.CN/s/AbC_1?pwd=x9#frag?pwd=bad", None).unwrap();
+        assert!(upper.supported);
+        assert_eq!(upper.provider, "quark");
+        assert_eq!(upper.normalized_url, "https://pan.quark.cn/s/AbC_1");
+        assert_eq!(upper.password, "x9");
+
+        // Fragment-only query must not be parsed as a password.
+        let fragment = parse_share_url("https://pan.quark.cn/s/abc123#x?pwd=12ab", None).unwrap();
+        assert_eq!(fragment.password, "");
+        assert_eq!(fragment.normalized_url, "https://pan.quark.cn/s/abc123");
+
+        // Explicit default port is accepted; an empty host is unsupported.
+        assert!(
+            parse_share_url("https://pan.uc.cn:443/s/uc1", None)
+                .unwrap()
+                .supported
+        );
+        assert!(
+            !parse_share_url("https:///s/abc123", None)
+                .unwrap()
+                .supported
         );
     }
 }

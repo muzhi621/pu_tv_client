@@ -861,7 +861,9 @@ class TvRemoteReceiver extends _$TvRemoteReceiver {
     });
 
     _app!.get('/api/log/download', (req, res) {
-      final content = Log.formattedLogs.join('\n');
+      // Downloaded logs leave the device over LAN: apply the same redaction as
+      // the diagnostics bundle so URL/Cookie tokens never travel in clear text.
+      final content = Log.formattedLogs.map(Log.redact).join('\n');
       final fileName = 'pure_live_log_${DateTime.now().millisecondsSinceEpoch}.txt';
       res.headers.set('Content-Disposition', 'attachment; filename=$fileName');
       res.headers.contentType = ContentType('text', 'plain', charset: 'utf-8');

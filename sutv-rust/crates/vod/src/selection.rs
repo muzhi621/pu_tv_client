@@ -150,21 +150,37 @@ pub fn rank_sites<'a>(
     enabled: bool,
     now_ms: i64,
 ) -> Vec<&'a VodSite> {
-    let mut indexed: Vec<(usize, &'a VodSite)> = vod.sites.iter().enumerate().collect();
     if !enabled {
-        return indexed.into_iter().map(|(_, site)| site).collect();
+        return vod.sites.iter().collect();
     }
-    indexed.sort_by(|(a_idx, a), (b_idx, b)| {
-        is_site_usable(vod, b)
-            .cmp(&is_site_usable(vod, a))
-            .then_with(|| {
-                local_score(local_stats.get(&b.id), now_ms)
-                    .total_cmp(&local_score(local_stats.get(&a.id), now_ms))
-            })
-            .then_with(|| a.fail_count.cmp(&b.fail_count))
-            .then_with(|| a_idx.cmp(b_idx))
+
+    // Precompute the sort keys once: a comparator runs O(n log n) times, while
+    // `local_score` contains `powf` and `is_site_usable` scans sources.
+    struct Ranked<'a> {
+        index: usize,
+        site: &'a VodSite,
+        usable: bool,
+        score: f64,
+    }
+    let mut ranked: Vec<Ranked<'a>> = vod
+        .sites
+        .iter()
+        .enumerate()
+        .map(|(index, site)| Ranked {
+            index,
+            site,
+            usable: is_site_usable(vod, site),
+            score: local_score(local_stats.get(&site.id), now_ms),
+        })
+        .collect();
+    ranked.sort_by(|a, b| {
+        b.usable
+            .cmp(&a.usable)
+            .then_with(|| b.score.total_cmp(&a.score))
+            .then_with(|| a.site.fail_count.cmp(&b.site.fail_count))
+            .then_with(|| a.index.cmp(&b.index))
     });
-    indexed.into_iter().map(|(_, site)| site).collect()
+    ranked.into_iter().map(|entry| entry.site).collect()
 }
 
 #[cfg(test)]
@@ -253,5 +269,28 @@ mod tests {
         assert_eq!(enabled[0].id, "s2");
         assert_eq!(enabled[1].id, "s1");
         assert_eq!(enabled[2].id, "s3");
+    }
+
+    #[test]
+    fn rank_sites_is_stable_for_equal_scores() {
+        let raw = json!({
+            "schemaVersion": 1,
+            "sections": {"vod": {
+                "sources": [{"id": "v1", "name": "A", "mode": "sites"}],
+                "sites": [
+                    {"id": "s1", "sourceId": "v1", "name": "One", "api": "https://a", "type": 1, "searchable": 1, "quickSearch": 0},
+                    {"id": "s2", "sourceId": "v1", "name": "Two", "api": "https://b", "type": 1, "searchable": 1, "quickSearch": 0},
+                    {"id": "s3", "sourceId": "v1", "name": "Three", "api": "https://c", "type": 1, "searchable": 1, "quickSearch": 0}
+                ]
+            }}
+        });
+        let doc = normalize_document(&raw).unwrap().0;
+        let vod = &doc.sections.vod;
+        let ordered = rank_sites(vod, &HashMap::new(), true, 10_000);
+        assert_eq!(
+            ordered.iter().map(|s| s.id.as_str()).collect::<Vec<_>>(),
+            vec!["s1", "s2", "s3"],
+            "同分站点必须保持配置顺序"
+        );
     }
 }

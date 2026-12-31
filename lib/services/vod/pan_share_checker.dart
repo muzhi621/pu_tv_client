@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:dio/dio.dart';
 import 'package:pure_live/core/common/http_client.dart';
 import 'package:pure_live/core/rust/sutv_core.dart';
@@ -38,6 +40,7 @@ class PanShareChecker {
   PanShareChecker._();
 
   static const int _maxConcurrency = 2;
+  static const int _maxCacheEntries = 200;
   static const Duration _cacheTtl = Duration(seconds: 30);
   static const Duration _timeout = Duration(seconds: 5);
   static const Map<String, String> _hosts = <String, String>{
@@ -50,6 +53,7 @@ class PanShareChecker {
   };
 
   static final Map<String, _CachedResult> _cache = <String, _CachedResult>{};
+  static final List<Completer<void>> _waiters = <Completer<void>>[];
   static int _inFlight = 0;
 
   static Future<PanCheckResult> check(String url, {String? password}) async {
@@ -80,17 +84,45 @@ class PanShareChecker {
       return cached.result;
     }
 
-    while (_inFlight >= _maxConcurrency) {
-      await Future<void>.delayed(const Duration(milliseconds: 50));
-    }
-    _inFlight++;
+    await _acquireSlot();
     try {
       final result = await _probe(provider, normalizedUrl, pwd);
-      _cache[cacheKey] = _CachedResult(result, DateTime.now().add(_cacheTtl));
+      _remember(cacheKey, result);
       return result;
     } finally {
-      _inFlight--;
+      _releaseSlot();
     }
+  }
+
+  /// FIFO slot hand-off: no polling delay, and a released slot is transferred
+  /// directly to the oldest waiter so `_inFlight` never exceeds the cap.
+  static Future<void> _acquireSlot() async {
+    if (_inFlight < _maxConcurrency) {
+      _inFlight++;
+      return;
+    }
+    final waiter = Completer<void>();
+    _waiters.add(waiter);
+    await waiter.future;
+  }
+
+  static void _releaseSlot() {
+    if (_waiters.isNotEmpty) {
+      _waiters.removeAt(0).complete();
+      return;
+    }
+    _inFlight--;
+  }
+
+  static void _remember(String key, PanCheckResult result) {
+    final now = DateTime.now();
+    if (_cache.length >= _maxCacheEntries) {
+      _cache.removeWhere((_, value) => !value.expiresAt.isAfter(now));
+      if (_cache.length >= _maxCacheEntries) {
+        _cache.remove(_cache.keys.first);
+      }
+    }
+    _cache[key] = _CachedResult(result, now.add(_cacheTtl));
   }
 
   static void clearCache() => _cache.clear();
@@ -113,7 +145,11 @@ class PanShareChecker {
         ),
       );
       final int status = response.statusCode ?? 0;
-      final String rawHint = response.data == null ? '' : response.data.toString();
+      // A 3xx from a pan provider usually points at a login/password page;
+      // folding `Location` into the hint lets classification see it.
+      final String location = response.headers.value('location') ?? '';
+      final String body = response.data == null ? '' : response.data.toString();
+      final String rawHint = '$location $body'.trim();
       final String hint = rawHint.length > 2048 ? rawHint.substring(0, 2048) : rawHint;
       try {
         final mapped = await SutvCore.call('classify_pan_probe', <String, dynamic>{
@@ -153,10 +189,11 @@ class PanShareChecker {
   static Map<String, dynamic> _parseFallback(String input, String? password) {
     final unsupported = <String, dynamic>{'supported': false};
     final text = input.trim();
-    if (text.isEmpty || text.length > 1024 || text.contains(RegExp(r'[\r\n\t]'))) return unsupported;
-    if (!text.startsWith('https://')) return unsupported;
-    final rest = text.substring(8);
-    final separator = rest.indexOf(RegExp(r'[/?#]'));
+    if (text.isEmpty || text.length > 1024 || text.contains(RegExp(r'[\x00-\x1F\x7F]'))) return unsupported;
+    if (!text.toLowerCase().startsWith('https://')) return unsupported;
+    final withoutFragment = text.contains('#') ? text.substring(0, text.indexOf('#')) : text;
+    final rest = withoutFragment.substring(8);
+    final separator = rest.indexOf(RegExp(r'[/?]'));
     final end = separator < 0 ? rest.length : separator;
     final authority = rest.substring(0, end);
     if (authority.contains('@')) return unsupported;
@@ -167,8 +204,8 @@ class PanShareChecker {
 
     final remainder = rest.substring(end);
     final queryIndex = remainder.indexOf('?');
-    final path = (queryIndex < 0 ? remainder : remainder.substring(0, queryIndex)).split('#').first;
-    final query = queryIndex < 0 ? '' : remainder.substring(queryIndex + 1).split('#').first;
+    final path = queryIndex < 0 ? remainder : remainder.substring(0, queryIndex);
+    final query = queryIndex < 0 ? '' : remainder.substring(queryIndex + 1);
     final shareId = path.startsWith('/s/') ? path.substring(3).split('/').first : '';
     if (!RegExp(r'^[A-Za-z0-9_-]{1,128}$').hasMatch(shareId)) return unsupported;
 
